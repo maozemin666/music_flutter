@@ -1,6 +1,4 @@
-﻿import 'dart:convert';
-
-/// 歌曲信息模型，与 musicdl 的 SongInfo 对应.
+﻿/// 歌曲信息模型，与 musicdl 的 SongInfo 对应.
 class Song {
   final String name;
   final String artist;

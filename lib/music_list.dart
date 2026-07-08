@@ -1,6 +1,4 @@
-﻿import 'dart:convert';
-
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 
 import 'music_model.dart';
 import 'python_bridge.dart';
@@ -12,134 +10,83 @@ class MusicListPage extends StatefulWidget {
   State<MusicListPage> createState() => _MusicListPageState();
 }
 
-/// 单个歌曲来源的搜索结果分组.
-class _SourceGroup {
-  final String sourceName;
-  final List<Song> songs;
-
-  const _SourceGroup({required this.sourceName, required this.songs});
-}
-
 class _MusicListPageState extends State<MusicListPage> {
-  String _searchKeyword = '';
-  List<_SourceGroup> _sourceGroups = [];
+  final _controller = TextEditingController();
+  List<Song> _songs = [];
   bool _isSearching = false;
   String? _errorMessage;
 
-  List<Song> get _allSongs =>
-      _sourceGroups.expand((g) => g.songs).toList();
-
-  List<Song> get _filteredSongs {
-    if (_searchKeyword.trim().isEmpty) return _allSongs;
-    final lower = _searchKeyword.toLowerCase();
-    return _allSongs.where((s) {
-      return s.name.toLowerCase().contains(lower) ||
-          s.artist.toLowerCase().contains(lower);
-    }).toList();
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final filteredList = _filteredSongs;
     return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            _buildSearchBar(),
-            const SizedBox(height: 8),
-            Expanded(
-              child: _buildBody(filteredList),
-            ),
-          ],
-        ),
+      appBar: AppBar(
+        title: _buildSearchField(),
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        elevation: 0,
       ),
+      body: _buildBody(),
     );
   }
 
-  Widget _buildBody(List<Song> songs) {
-    if (_isSearching) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_errorMessage != null) {
-      return _buildErrorView();
-    }
-    if (songs.isEmpty && _searchKeyword.isNotEmpty) {
-      return _buildEmptyView();
-    }
-    if (songs.isEmpty) {
-      return _buildWelcomeView();
-    }
-    return ListView.separated(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      itemCount: songs.length,
-      separatorBuilder: (_, __) =>
-          const Divider(height: 1, thickness: 0.5, indent: 56),
-      itemBuilder: (context, index) {
-        return _buildSongTile(songs[index]);
+  Widget _buildSearchField() {
+    return TextField(
+      controller: _controller,
+      textInputAction: TextInputAction.search,
+      onSubmitted: (value) {
+        if (value.trim().isNotEmpty) _search(value.trim());
       },
-    );
-  }
-
-  Widget _buildSearchBar() {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-      child: Container(
-        decoration: BoxDecoration(
-          color: Colors.grey.shade50,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.grey.shade200, width: 1),
-        ),
-        child: TextField(
-          onChanged: (value) {
-            setState(() => _searchKeyword = value);
-          },
-          onSubmitted: (value) {
-            if (value.trim().isNotEmpty) _performSearch(value.trim());
-          },
-          textInputAction: TextInputAction.search,
-          decoration: InputDecoration(
-            hintText: '搜索歌曲...',
-            hintStyle: TextStyle(color: Colors.grey.shade400, fontSize: 15),
-            prefixIcon: Icon(Icons.search, color: Colors.grey.shade500, size: 22),
-            suffixIcon: _searchKeyword.isNotEmpty
-                ? IconButton(
-                    icon: Icon(Icons.clear, color: Colors.grey.shade500, size: 20),
-                    onPressed: () {
-                      setState(() {
-                        _searchKeyword = '';
-                        _sourceGroups = [];
-                        _errorMessage = null;
-                      });
-                    },
-                  )
-                : null,
-            border: InputBorder.none,
-            contentPadding: const EdgeInsets.symmetric(vertical: 12),
-          ),
-        ),
+      decoration: InputDecoration(
+        hintText: '搜索QQ音乐',
+        border: InputBorder.none,
+        suffixIcon: _controller.text.isNotEmpty || _isSearching
+            ? IconButton(
+                icon: const Icon(Icons.clear, size: 20),
+                onPressed: _clearSearch,
+              )
+            : IconButton(
+                icon: const Icon(Icons.search, size: 20),
+                onPressed: () {
+                  final text = _controller.text.trim();
+                  if (text.isNotEmpty) _search(text);
+                },
+              ),
+        contentPadding: EdgeInsets.zero,
       ),
+      style: const TextStyle(fontSize: 16),
     );
   }
 
-  Future<void> _performSearch(String keyword) async {
+  void _clearSearch() {
+    _controller.clear();
+    setState(() {
+      _songs = [];
+      _errorMessage = null;
+    });
+  }
+
+  Future<void> _search(String keyword) async {
     setState(() {
       _isSearching = true;
       _errorMessage = null;
-      _sourceGroups = [];
     });
+
     try {
       final response = await PythonBridge.search(keyword);
-      final groups = <_SourceGroup>[];
+      final allSongs = <Song>[];
       for (final entry in response.entries) {
-        if (entry.value.isNotEmpty) {
-          final songs = entry.value
-              .map((r) => Song.fromSongResult(r.toJson()))
-              .toList();
-          groups.add(_SourceGroup(sourceName: entry.key, songs: songs));
-        }
+        allSongs.addAll(
+          entry.value.map((r) => Song.fromSongResult(r.toJson())),
+        );
       }
       setState(() {
-        _sourceGroups = groups;
+        _songs = allSongs;
         _isSearching = false;
       });
     } catch (e) {
@@ -150,19 +97,21 @@ class _MusicListPageState extends State<MusicListPage> {
     }
   }
 
-  Widget _buildWelcomeView() {
-    return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.search, size: 64, color: Colors.grey.shade300),
-          const SizedBox(height: 12),
-          Text(
-            '输入关键词搜索歌曲',
-            style: TextStyle(fontSize: 15, color: Colors.grey.shade500),
-          ),
-        ],
-      ),
+  Widget _buildBody() {
+    if (_isSearching) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_errorMessage != null) {
+      return _buildErrorView();
+    }
+    if (_songs.isEmpty) {
+      return _buildEmptyView();
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      itemCount: _songs.length,
+      separatorBuilder: (_, _) => const Divider(height: 1, indent: 56),
+      itemBuilder: (context, index) => _buildSongTile(_songs[index]),
     );
   }
 
@@ -171,10 +120,10 @@ class _MusicListPageState extends State<MusicListPage> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.music_off, size: 64, color: Colors.grey.shade300),
+          Icon(Icons.music_note, size: 64, color: Colors.grey.shade300),
           const SizedBox(height: 12),
           Text(
-            '没有找到相关歌曲',
+            '输入关键词搜索QQ音乐',
             style: TextStyle(fontSize: 15, color: Colors.grey.shade500),
           ),
         ],
@@ -204,11 +153,7 @@ class _MusicListPageState extends State<MusicListPage> {
           ),
           const SizedBox(height: 16),
           TextButton.icon(
-            onPressed: () {
-              if (_searchKeyword.trim().isNotEmpty) {
-                _performSearch(_searchKeyword.trim());
-              }
-            },
+            onPressed: () => _search(_controller.text.trim()),
             icon: const Icon(Icons.refresh, size: 18),
             label: const Text('重试'),
           ),
@@ -219,28 +164,45 @@ class _MusicListPageState extends State<MusicListPage> {
 
   Widget _buildSongTile(Song song) {
     return ListTile(
-      contentPadding: EdgeInsets.zero,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4),
       leading: Container(
-        width: 40,
-        height: 40,
+        width: 44,
+        height: 44,
         decoration: BoxDecoration(
           color: Colors.blue.shade50,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Icon(Icons.music_note, color: Colors.blue.shade400, size: 22),
       ),
-      title: Text(
-        song.name,
-        style: const TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w500,
-          color: Colors.black87,
-        ),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+      title: Row(
+        children: [
+          Expanded(
+            child: Text(
+              song.name,
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: Colors.green.shade50,
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: Colors.green.shade200),
+            ),
+            child: Text(
+              'QQ',
+              style: TextStyle(fontSize: 11, color: Colors.green.shade700),
+            ),
+          ),
+        ],
       ),
       subtitle: Text(
-        song.artist,
+        [song.artist, if (song.album != null) song.album].join(' - '),
         style: TextStyle(fontSize: 13, color: Colors.grey.shade600),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
@@ -267,19 +229,17 @@ class _MusicListPageState extends State<MusicListPage> {
             ListTile(
               leading: const Icon(Icons.download),
               title: const Text('下载'),
-              subtitle: song.downloadUrl != null
-                  ? Text(song.downloadUrl!)
-                  : null,
+              subtitle: Text(song.name),
               onTap: () {
                 Navigator.pop(ctx);
                 _downloadSong(song);
               },
             ),
-            if (song.source != null)
-              ListTile(
-                leading: const Icon(Icons.source),
-                title: Text('来源: ${song.source}'),
-              ),
+            ListTile(
+              leading: const Icon(Icons.info_outline),
+              title: Text('歌手: '),
+              subtitle: song.album != null ? Text('专辑: ') : null,
+            ),
           ],
         ),
       ),
@@ -296,16 +256,16 @@ class _MusicListPageState extends State<MusicListPage> {
       );
       if (result.isOk) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('下载完成: ${result.savePath ?? ""}')),
+          SnackBar(content: Text('下载完成: ')),
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('下载失败: ${result.error ?? ""}')),
+          SnackBar(content: Text('下载失败: ')),
         );
       }
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('下载异常: $e')),
+        SnackBar(content: Text('下载异常: ')),
       );
     }
   }
