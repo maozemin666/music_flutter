@@ -1,0 +1,91 @@
+﻿package com.zemin.music.music_downloader
+
+import android.util.Log
+import com.chaquo.python.Python
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+
+/** Flutter 入口 Activity，同时作为 Flutter <-> Python (Chaquopy) 的桥梁. */
+class MainActivity : FlutterActivity() {
+
+    companion object {
+        private const val TAG = "MusicDL"
+        private const val CHANNEL = "com.zemin.music.music_downloader/python"
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            CHANNEL
+        ).setMethodCallHandler { call, result ->
+            when (call.method) {
+                "search" -> {
+                    val keyword = call.argument<String>("keyword") ?: ""
+                    if (keyword.isBlank()) {
+                        result.error("INVALID_ARGS", "keyword is required", null)
+                        return@setMethodCallHandler
+                    }
+                    searchSongs(keyword, result)
+                }
+
+                "download" -> {
+                    val songJson = call.argument<String>("songJson") ?: ""
+                    if (songJson.isBlank()) {
+                        result.error("INVALID_ARGS", "songJson is required", null)
+                        return@setMethodCallHandler
+                    }
+                    downloadSong(songJson, result)
+                }
+
+                "getVersion" -> {
+                    getMusicDlVersion(result)
+                }
+
+                else -> {
+                    result.notImplemented()
+                }
+            }
+        }
+    }
+
+    private fun searchSongs(keyword: String, result: MethodChannel.Result) {
+        try {
+            val py = Python.getInstance()
+            val module = py.getModule("music_helper")
+            val jsonResult = module.callAttr("search", keyword)
+            val jsonStr = jsonResult.toString()
+            result.success(jsonStr)
+        } catch (e: Exception) {
+            Log.e(TAG, "search error", e)
+            result.error("PYTHON_ERROR", e.message ?: "Unknown error", null)
+        }
+    }
+
+    private fun downloadSong(songJson: String, result: MethodChannel.Result) {
+        try {
+            val py = Python.getInstance()
+            val module = py.getModule("music_helper")
+            val jsonResult = module.callAttr("download", songJson)
+            val jsonStr = jsonResult.toString()
+            result.success(jsonStr)
+        } catch (e: Exception) {
+            Log.e(TAG, "download error", e)
+            result.error("PYTHON_ERROR", e.message ?: "Unknown error", null)
+        }
+    }
+
+    private fun getMusicDlVersion(result: MethodChannel.Result) {
+        try {
+            val py = Python.getInstance()
+            val module = py.getModule("music_helper")
+            val version = module.callAttr("get_version").toString()
+            result.success(version)
+        } catch (e: Exception) {
+            Log.e(TAG, "getVersion error", e)
+            result.error("PYTHON_ERROR", e.message ?: "Unknown error", null)
+        }
+    }
+}
