@@ -372,6 +372,7 @@ class QQMusicClient(BaseMusicClient):
                     bitrate=0,
                     cover_url=f"https://y.gtimg.cn/music/photo_new/T002R300x300M000{safeextractfromdict(search_result, ['album', 'mid'], '') or search_result.get('albummid', '')}.jpg",
                     download_url="",
+                    download_url_status={"ok": True},
                 )
                 song_infos.append(song_info)
                 # --judgement for search_size

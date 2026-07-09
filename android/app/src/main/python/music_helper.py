@@ -1,4 +1,4 @@
-﻿# android/src/main/python/music_helper.py
+# android/src/main/python/music_helper.py
 """musicdl Python helper for Android (Chaquopy integration)."""
 import json
 import os
@@ -9,6 +9,26 @@ import traceback
 _musicdl_pkg = None
 MusicClient = None
 SongInfo = None
+
+# Monkey-patch fake_useragent to skip online DB fetch on Android startup.
+# Without this, UserAgent() stalls for seconds trying to download the UA list.
+try:
+    import fake_useragent
+    _orig_user_agent = fake_useragent.UserAgent
+    _PATCH_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    class _FastUserAgent(_orig_user_agent):
+        def __init__(self, *args, **kwargs):
+            kwargs.setdefault("platforms", ["desktop"])
+            kwargs.setdefault("browsers", ["chrome", "edge", "firefox"])
+            kwargs.setdefault("fallback", _PATCH_UA)
+            super().__init__(*args, **kwargs)
+            # Override random at the class level as a property instead of instance attribute,
+            # because newer fake_useragent defines random as a read-only property.
+            type(self).random = property(lambda s: _PATCH_UA)
+    fake_useragent.UserAgent = _FastUserAgent
+except Exception:
+    pass
+
 
 def _ensure_imports():
     """Lazily import musicdl modules."""
@@ -30,6 +50,29 @@ _DEFAULT_SOURCES = [
     "QQMusicClient",
 ]
 
+# Download directory, set by Android via set_download_dir().
+# Falls back to temp dir if not explicitly set.
+_DOWNLOAD_DIR = None
+
+
+def set_download_dir(path):
+    """Called from Android to set the download output directory."""
+    global _DOWNLOAD_DIR
+    _DOWNLOAD_DIR = path
+    os.makedirs(_DOWNLOAD_DIR, exist_ok=True)
+
+
+def _get_download_dir():
+    """Get the download directory, with fallback to temp dir."""
+    global _DOWNLOAD_DIR
+    if _DOWNLOAD_DIR:
+        return _DOWNLOAD_DIR
+    import tempfile
+    tmp = tempfile.gettempdir()
+    _DOWNLOAD_DIR = os.path.join(tmp, "MusicDownloader", "outputs")
+    os.makedirs(_DOWNLOAD_DIR, exist_ok=True)
+    return _DOWNLOAD_DIR
+
 
 def _get_client():
     """Lazily create and cache the MusicClient. Returns None on failure."""
@@ -39,13 +82,10 @@ def _get_client():
 
     _ensure_imports()
 
-    import tempfile
     import logging
     logging.basicConfig(level=logging.INFO)
 
-    tmp = tempfile.gettempdir()
-    out_dir = os.path.join(tmp, "MusicDownloader", "outputs")
-    os.makedirs(out_dir, exist_ok=True)
+    out_dir = _get_download_dir()
 
     cfg = {src: {"work_dir": out_dir} for src in _DEFAULT_SOURCES}
 

@@ -21,8 +21,7 @@ class MainActivity : FlutterActivity() {
         initPython()
 
         MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            CHANNEL
+            flutterEngine.dartExecutor.binaryMessenger, CHANNEL
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "search" -> {
@@ -57,6 +56,16 @@ class MainActivity : FlutterActivity() {
     private fun initPython() {
         if (!Python.isStarted()) {
             Python.start(AndroidPlatform(this))
+            // Pass download directory to Python helper
+            try {
+                val downloadDir = getExternalFilesDir(null)?.absolutePath ?: filesDir.absolutePath
+                val py = Python.getInstance()
+                val module = py.getModule("music_helper")
+                module.callAttr("set_download_dir", downloadDir)
+                Log.i(TAG, "Download dir: $downloadDir")
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to set download dir", e)
+            }
         }
     }
 
