@@ -53,9 +53,8 @@ class SongInfo:
     protocol: Optional[str] = 'HTTP' # should be in {'HTTP', 'HLS'}
     @property
     def with_valid_download_url(self) -> bool:
-        from ..utils.tidalutils import StreamUrl as TidalStreamObj
-        from ..utils.youtubeutils import Stream as YouTubeStreamObj
-        from ..utils.appleutils import DownloadItem as AppleStreamObj
+        # Stub: these module-specific stream types are not needed for QQ/NetEase
+        TidalStreamObj = YouTubeStreamObj = AppleStreamObj = type("_StubStream", (), {})
         if self.episodes: return all([eps.with_valid_download_url for eps in self.episodes])
         is_valid_download_url_format = self.download_url.startswith('http') if isinstance(self.download_url, str) else isinstance(self.download_url, (TidalStreamObj, YouTubeStreamObj, AppleStreamObj))
         is_downloadable, with_downloaded_contents = isinstance(self.download_url_status, dict) and self.download_url_status.get('ok'), bool(self.downloaded_contents)
