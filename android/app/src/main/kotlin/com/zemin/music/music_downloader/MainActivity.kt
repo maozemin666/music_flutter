@@ -60,25 +60,6 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private val PERMISSION_REQUEST_CODE = 100
-
-    private fun hasStoragePermission(): Boolean {
-        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            checkSelfPermission(android.Manifest.permission.READ_MEDIA_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        } else {
-            checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        }
-    }
-
-    private fun requestStoragePermission() {
-        val permission = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            android.Manifest.permission.READ_MEDIA_AUDIO
-        } else {
-            android.Manifest.permission.WRITE_EXTERNAL_STORAGE
-        }
-        requestPermissions(arrayOf(permission), PERMISSION_REQUEST_CODE)
-    }
-
     private fun searchSongs(keyword: String, result: MethodChannel.Result) {
         try {
             val py = Python.getInstance()
@@ -117,4 +98,3 @@ class MainActivity : FlutterActivity() {
         }
     }
 }
-
