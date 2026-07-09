@@ -21,6 +21,7 @@ class SongResult {
   final String? downloadUrl;
   final int? bitrate;
   final String? identifier;
+  final Map<String, dynamic>? rawSearch;
 
   const SongResult({
     this.source,
@@ -36,6 +37,7 @@ class SongResult {
     this.downloadUrl,
     this.bitrate,
     this.identifier,
+    this.rawSearch,
   });
 
   factory SongResult.fromJson(Map<String, dynamic> json) {
@@ -53,6 +55,7 @@ class SongResult {
       downloadUrl: json['downloadUrl'] as String?,
       bitrate: json['bitrate'] as int?,
       identifier: json['identifier'] as String?,
+      rawSearch: json['rawSearch'] as Map<String, dynamic>?,
     );
   }
 
@@ -70,6 +73,7 @@ class SongResult {
         'downloadUrl': downloadUrl,
         'bitrate': bitrate,
         'identifier': identifier,
+        'rawSearch': rawSearch,
       };
 }
 

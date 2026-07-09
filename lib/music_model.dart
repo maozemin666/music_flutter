@@ -1,5 +1,6 @@
-﻿/// 歌曲信息模型，与 musicdl 的 SongInfo 对应.
+/// 歌曲信息模型，与 musicdl 的 SongInfo 对应.
 class Song {
+  final Map<String, dynamic>? rawSearch;
   final String name;
   final String artist;
   final String duration;
@@ -15,6 +16,7 @@ class Song {
   final String? identifier;
 
   const Song({
+    this.rawSearch,
     required this.name,
     required this.artist,
     required this.duration,
@@ -46,6 +48,7 @@ class Song {
       downloadUrl: json['downloadUrl'] as String?,
       bitrate: json['bitrate'] as int?,
       identifier: json['identifier'] as String?,
+      rawSearch: json['rawSearch'] as Map<String, dynamic>?,
     );
   }
 
@@ -63,5 +66,6 @@ class Song {
         'downloadUrl': downloadUrl,
         'bitrate': bitrate,
         'identifier': identifier,
+        'rawSearch': rawSearch,
       };
 }

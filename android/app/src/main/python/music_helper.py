@@ -9,6 +9,7 @@ import traceback
 _musicdl_pkg = None
 MusicClient = None
 SongInfo = None
+IOUtils = None
 
 # Monkey-patch fake_useragent to skip online DB fetch on Android startup.
 # Without this, UserAgent() stalls for seconds trying to download the UA list.
@@ -32,15 +33,16 @@ except Exception:
 
 def _ensure_imports():
     """Lazily import musicdl modules."""
-    global _musicdl_pkg, MusicClient, SongInfo
+    global _musicdl_pkg, MusicClient, SongInfo, IOUtils
     if MusicClient is not None:
         return
     from musicdl import musicdl as _mdl
     _musicdl_pkg = _mdl
     from musicdl.musicdl import MusicClient as _MC
     MusicClient = _MC
-    from musicdl.modules.utils import SongInfo as _SI
+    from musicdl.modules.utils import SongInfo as _SI, IOUtils as _IOU
     SongInfo = _SI
+    IOUtils = _IOU
 
 
 # Global client cache -- init once, reuse across calls
@@ -119,6 +121,8 @@ def _song_to_dict(song):
         "coverUrl": song.cover_url,
         "downloadUrl": song.download_url,
         "identifier": getattr(song, "identifier", None),
+        # Keep raw search data for download re-parsing
+        "rawSearch": getattr(song, "raw_data", {}).get("search", {}),
     }
 
 
@@ -146,34 +150,54 @@ def search(keyword):
 
 
 def download(song_json):
-    """Download a single song from a JSON string. Returns JSON string."""
+    """Download a single song from a JSON string. Returns JSON string.
+    
+    The search results have empty download_url (simplified _search).
+    This function re-parses the song info via QQ source to get a real download URL
+    before downloading.
+    """
     try:
         _ensure_imports()
         data = json.loads(song_json)
-        song = SongInfo(
-            source=data.get("source"),
-            song_name=data.get("songName", ""),
-            singers=str(data.get("singers", "")),
-            album=data.get("album", ""),
-            duration=data.get("duration", ""),
-            duration_s=data.get("durationS", 0),
-            ext=data.get("ext", ""),
-            file_size=data.get("fileSize", ""),
-            file_size_bytes=data.get("fileSizeBytes", 0),
-            cover_url=data.get("coverUrl"),
-            download_url=data.get("downloadUrl", ""),
-            bitrate=data.get("bitrate", 0),
-            identifier=data.get("identifier"),
-        )
+        song_id = data.get("identifier", "")
+        search_result = data.get("rawSearch", {})
+
+        if not song_id or not search_result:
+            return json.dumps(
+                {"error": "Missing song identifier or search data for download"},
+                ensure_ascii=False,
+            )
+
         client = _get_client()
         if client is None:
             return json.dumps(
                 {"error": _LAST_INIT_ERROR or "MusicClient not initialized"},
                 ensure_ascii=False,
             )
-        client.download([song])
+
+        qq_client = client.music_clients.get("QQMusicClient")
+        if qq_client is None:
+            return json.dumps(
+                {"error": "QQMusicClient not found"},
+                ensure_ascii=False,
+            )
+
+        # Parse real download URL
+        song_info = qq_client._parsewithofficialapiv1(search_result=search_result)
+        if not song_info or not song_info.with_valid_download_url:
+            song_info = qq_client._parsewiththirdpartapis(search_result=search_result)
+
+        if not song_info or not song_info.with_valid_download_url:
+            return json.dumps(
+                {"error": f"Failed to obtain download URL for song {song_id}"},
+                ensure_ascii=False,
+            )
+
+        song_info.work_dir = _get_download_dir()
+        IOUtils.touchdir(song_info.work_dir)
+        qq_client.download([song_info])
         return json.dumps(
-            {"status": "ok", "savePath": getattr(song, "save_path", "")},
+            {"status": "ok", "savePath": getattr(song_info, "save_path", "")},
             ensure_ascii=False,
         )
     except Exception as exc:
