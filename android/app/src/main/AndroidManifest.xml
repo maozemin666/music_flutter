@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
     <application
-        android:label="music_downloader"
+        android:label="音乐下载器"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
