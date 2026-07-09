@@ -11,11 +11,17 @@ class MusicListPage extends StatefulWidget {
 }
 
 class _MusicListPageState extends State<MusicListPage> {
+  static const TextStyle _metaTextStyle = TextStyle(
+    fontSize: 12,
+    color: Colors.grey,
+  );
+  static const TextStyle _dotStyle = TextStyle(color: Colors.grey);
   final _controller = TextEditingController();
   List<Song> _songs = [];
   bool _isSearching = false;
   String? _errorMessage;
 
+  final Set<int> _selectedIds = {};
   final _sources = ['QQ音乐', '网易云音乐'];
   final Set<String> _selectedSources = {'QQ音乐'};
 
@@ -205,10 +211,11 @@ class _MusicListPageState extends State<MusicListPage> {
       return _buildEmptyView();
     }
     return ListView.separated(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       itemCount: _songs.length,
-      separatorBuilder: (_, _) => const Divider(height: 1, indent: 56),
-      itemBuilder: (context, index) => _buildSongTile(_songs[index]),
+      separatorBuilder: (_, __) =>
+          Divider(height: 0.5, thickness: 0.5, color: Colors.grey.shade300),
+      itemBuilder: (context, index) => _buildSongTile(_songs[index], index),
     );
   }
 
@@ -259,22 +266,47 @@ class _MusicListPageState extends State<MusicListPage> {
     );
   }
 
-  Widget _buildSongTile(Song song) {
-    return Card(
-      margin: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      elevation: 0.5,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: () => _showSongMenu(song),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+  Widget _buildSongTile(Song song, int index) {
+    final isSelected = _selectedIds.contains(index);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        // 复选框
+        Checkbox(
+          value: isSelected,
+          onChanged: (selected) {
+            setState(() {
+              if (selected == true) {
+                _selectedIds.add(index);
+              } else {
+                _selectedIds.remove(index);
+              }
+            });
+          },
+          side: BorderSide(
+            color: isSelected ? Colors.blue : Colors.grey.shade200,
+            width: 1.5,
+          ),
+          fillColor: MaterialStateProperty.resolveWith<Color>((states) {
+            if (states.contains(MaterialState.selected)) {
+              return Colors.blue;
+            }
+            return Colors.transparent; // 未选中背景完全透明
+          }),
+          checkColor: Colors.white,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          visualDensity: VisualDensity.compact,
+        ),
+        // 内容区域（可点击弹出菜单）
+        Expanded(
+          child: InkWell(
+            onTap: () => _showSongMenu(song),
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+              child: Row(
                 children: [
-                  // 封面占位（可根据需要替换为网络图片）
+                  // 封面占位
                   Container(
                     width: 48,
                     height: 48,
@@ -282,10 +314,14 @@ class _MusicListPageState extends State<MusicListPage> {
                       color: Colors.blue.shade50,
                       borderRadius: BorderRadius.circular(6),
                     ),
-                    child: Icon(Icons.music_note, color: Colors.blue.shade400, size: 24),
+                    child: Icon(
+                      Icons.music_note,
+                      color: Colors.blue.shade400,
+                      size: 24,
+                    ),
                   ),
                   const SizedBox(width: 12),
-                  // 中间信息区域
+                  // 信息列
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -301,65 +337,65 @@ class _MusicListPageState extends State<MusicListPage> {
                           overflow: TextOverflow.ellipsis,
                         ),
                         const SizedBox(height: 4),
-                        // 专辑 · 格式 · 大小
-                        Wrap(
-                          spacing: 4,
-                          runSpacing: 2,
-                          children: [
-                            if (song.album != null && song.album!.isNotEmpty)
-                              Text(
-                                song.album!,
-                                style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
-                              ),
-                            if (song.album != null && song.album!.isNotEmpty)
-                              const Text('·', style: TextStyle(color: Colors.grey)),
-                            if (song.format != null && song.format!.isNotEmpty)
-                              Text(
-                                song.format!,
-                                style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
-                              ),
-                            if (song.format != null && song.format!.isNotEmpty)
-                              const Text('·', style: TextStyle(color: Colors.grey)),
-                            if (song.size != null && song.size!.isNotEmpty)
-                              Text(
-                                song.size!,
-                                style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
-                              ),
-                          ],
-                        ),
+                        _buildMetaRow(song),
                       ],
-                    ),
-                  ),
-                  // 时长
-                  Text(
-                    song.duration,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Colors.grey.shade500,
-                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 6),
-              // 来源标签
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.green.shade50,
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: Colors.green.shade200),
-                ),
-                child: Text(
-                  song.source ?? '未知',
-                  style: TextStyle(fontSize: 11, color: Colors.green.shade700),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
-      ),
+      ],
     );
+  }
+
+  Widget _buildMetaRow(Song song) {
+    final List<Widget> children = [];
+
+    // 辅助函数：判断字符串是否有效（非null、非空、非"NULL"）
+    bool isValid(String? value) {
+      return value != null && value.isNotEmpty && value != 'NULL';
+    }
+
+    if (isValid(song.album)) {
+      children.add(Text(song.album!, style: _metaTextStyle));
+    }
+    if (isValid(song.ext)) {
+      if (children.isNotEmpty) children.add(const Text('·', style: _dotStyle));
+      children.add(Text(song.ext!, style: _metaTextStyle));
+    }
+    if (isValid(song.fileSize)) {
+      if (children.isNotEmpty) children.add(const Text('·', style: _dotStyle));
+      children.add(Text(song.fileSize!, style: _metaTextStyle));
+    }
+    if (isValid(song.duration)) {
+      if (children.isNotEmpty) children.add(const Text('·', style: _dotStyle));
+      children.add(Text(song.duration!, style: _metaTextStyle));
+    }
+    if (isValid(song.source)) {
+      if (children.isNotEmpty) children.add(const Text('·', style: _dotStyle));
+      children.add(
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+          decoration: BoxDecoration(
+            color: Colors.grey.shade200,
+            borderRadius: BorderRadius.circular(3),
+          ),
+          child: Text(
+            song.source!,
+            style: const TextStyle(
+              fontSize: 9,
+              color: Colors.grey,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (children.isEmpty) return const SizedBox.shrink();
+    return Wrap(spacing: 4, runSpacing: 2, children: children);
   }
 
   void _showSongMenu(Song song) {
