@@ -1,13 +1,19 @@
-﻿'''
+'''
 Function:
     Implementation of QQMusicClient Utils
 Author:
     Zhenchao Jin
-WeChat Official Account (寰俊鍏紬鍙?:
-    Charles鐨勭毊鍗′笜
+WeChat Official Account (微信公众号):
+    Charles的皮卡丘
 '''
 import re
 import time
+import base64
+import random
+import string
+import hashlib
+import requests
+import binascii
 import json as _json
 try:
     import orjson
@@ -16,21 +22,13 @@ except ImportError:
         @staticmethod
         def dumps(obj, option=None):
             result = _json.dumps(obj, ensure_ascii=False, default=str)
-            if option is not None:
-                raise ValueError('orjson option not supported')
-            return result.encode('utf-8')
+            return result.encode("utf-8")
         @staticmethod
         def loads(data):
             if isinstance(data, bytes):
-                data = data.decode('utf-8')
+                data = data.decode("utf-8")
             return _json.loads(data)
     orjson = _OrjsonProxy
-import base64
-import random
-import string
-import hashlib
-import requests
-import binascii
 from enum import Enum
 from uuid import uuid4
 from datetime import datetime, timedelta
@@ -305,4 +303,3 @@ class QQMusicClientUtils(object):
     @staticmethod
     def buildrequestdata(params: dict, module: str, method: str, credential: Credential = None, common_override: dict = None, process_bool: bool = True) -> dict[str, Any]:
         return {"comm": QQMusicClientUtils.buildcommonparams(credential, common_override), f"{module}.{method}": QQMusicClientUtils.builddata(params, module, method, process_bool)}
-

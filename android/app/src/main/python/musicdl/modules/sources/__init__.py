@@ -1,4 +1,4 @@
-﻿'''initialize'''
+'''initialize'''
 from .qq import QQMusicClient
 from .netease import NeteaseMusicClient
 from .base import BaseMusicClient

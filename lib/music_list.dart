@@ -3,6 +3,9 @@
 import 'music_model.dart';
 import 'python_bridge.dart';
 
+/// 搜索关键字最小长度.
+const _kMinKeywordLength = 1;
+
 class MusicListPage extends StatefulWidget {
   const MusicListPage({super.key});
 
@@ -43,7 +46,7 @@ class _MusicListPageState extends State<MusicListPage> {
         if (value.trim().isNotEmpty) _search(value.trim());
       },
       decoration: InputDecoration(
-        hintText: '搜索QQ音乐',
+        hintText: '\u641C\u7D22QQ\u97F3\u4E50',
         border: InputBorder.none,
         suffixIcon: _controller.text.isNotEmpty || _isSearching
             ? IconButton(
@@ -89,12 +92,30 @@ class _MusicListPageState extends State<MusicListPage> {
         _songs = allSongs;
         _isSearching = false;
       });
+    } on PythonBridgeException catch (e) {
+      setState(() {
+        _isSearching = false;
+        _errorMessage = _extractBrief(e.message);
+      });
     } catch (e) {
       setState(() {
         _isSearching = false;
         _errorMessage = e.toString();
       });
     }
+  }
+
+  /// 从 Python traceback 中提取最后一行有意义的信息.
+  String _extractBrief(String raw) {
+    final lines = raw.split('\n');
+    // 从后往前找第一个非空行
+    for (var i = lines.length - 1; i >= 0; i--) {
+      final line = lines[i].trim();
+      if (line.isNotEmpty && !line.startsWith('File ')) {
+        return line;
+      }
+    }
+    return raw.length > 120 ? '${raw.substring(0, 120)}...' : raw;
   }
 
   Widget _buildBody() {
@@ -123,7 +144,7 @@ class _MusicListPageState extends State<MusicListPage> {
           Icon(Icons.music_note, size: 64, color: Colors.grey.shade300),
           const SizedBox(height: 12),
           Text(
-            '输入关键词搜索QQ音乐',
+            '\u8F93\u5165\u5173\u952E\u8BCD\u641C\u7D22QQ\u97F3\u4E50',
             style: TextStyle(fontSize: 15, color: Colors.grey.shade500),
           ),
         ],
@@ -133,31 +154,31 @@ class _MusicListPageState extends State<MusicListPage> {
 
   Widget _buildErrorView() {
     return Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.error_outline, size: 64, color: Colors.red.shade300),
-          const SizedBox(height: 12),
-          Text(
-            '搜索失败',
-            style: TextStyle(fontSize: 15, color: Colors.red.shade400),
-          ),
-          const SizedBox(height: 8),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 32),
-            child: Text(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.error_outline, size: 64, color: Colors.red.shade300),
+            const SizedBox(height: 12),
+            Text(
+              '\u641C\u7D22\u5931\u8D25',
+              style: TextStyle(fontSize: 15, color: Colors.red.shade400),
+            ),
+            const SizedBox(height: 8),
+            Text(
               _errorMessage ?? '',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13, color: Colors.grey.shade500),
             ),
-          ),
-          const SizedBox(height: 16),
-          TextButton.icon(
-            onPressed: () => _search(_controller.text.trim()),
-            icon: const Icon(Icons.refresh, size: 18),
-            label: const Text('重试'),
-          ),
-        ],
+            const SizedBox(height: 16),
+            TextButton.icon(
+              onPressed: () => _search(_controller.text.trim()),
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('\u91CD\u8BD5'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -195,7 +216,7 @@ class _MusicListPageState extends State<MusicListPage> {
               border: Border.all(color: Colors.green.shade200),
             ),
             child: Text(
-              'QQ',
+              '\u0051\u0051',
               style: TextStyle(fontSize: 11, color: Colors.green.shade700),
             ),
           ),
@@ -228,7 +249,7 @@ class _MusicListPageState extends State<MusicListPage> {
           children: [
             ListTile(
               leading: const Icon(Icons.download),
-              title: const Text('下载'),
+              title: const Text('\u4E0B\u8F7D'),
               subtitle: Text(song.name),
               onTap: () {
                 Navigator.pop(ctx);
@@ -237,8 +258,8 @@ class _MusicListPageState extends State<MusicListPage> {
             ),
             ListTile(
               leading: const Icon(Icons.info_outline),
-              title: Text('歌手: '),
-              subtitle: song.album != null ? Text('专辑: ') : null,
+              title: Text('\u6B4C\u624B: ${song.artist}'),
+              subtitle: song.album != null ? Text('\u4E13\u8F91: ${song.album}') : null,
             ),
           ],
         ),
@@ -248,7 +269,7 @@ class _MusicListPageState extends State<MusicListPage> {
 
   Future<void> _downloadSong(Song song) async {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('开始下载...')),
+      const SnackBar(content: Text('\u5F00\u59CB\u4E0B\u8F7D...')),
     );
     try {
       final result = await PythonBridge.download(
@@ -256,16 +277,16 @@ class _MusicListPageState extends State<MusicListPage> {
       );
       if (result.isOk) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('下载完成: ')),
+          SnackBar(content: Text('\u4E0B\u8F7D\u5B8C\u6210: ${result.savePath ?? ""}')),
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('下载失败: ')),
+          SnackBar(content: Text('\u4E0B\u8F7D\u5931\u8D25: ${result.error ?? ""}')),
         );
       }
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('下载异常: ')),
+        SnackBar(content: Text('\u4E0B\u8F7D\u5F02\u5E38: $e')),
       );
     }
   }

@@ -73,7 +73,7 @@ class SongResult {
       };
 }
 
-/// 搜索响应，key 为音乐源名称 (如 NeteaseMusicClient)，value 为该源的歌曲列表.
+/// 搜索响应，key 为音乐源名称，value 为该源的歌曲列表.
 typedef SearchResponse = Map<String, List<SongResult>>;
 
 /// 下载结果.
@@ -117,13 +117,17 @@ class PythonBridge {
         'keyword': keyword,
       });
       if (jsonStr == null || jsonStr.isEmpty) {
-        return {};
+        throw PythonBridgeException('Python returned empty response');
       }
       final raw = json.decode(jsonStr) as Map<String, dynamic>;
       if (raw.containsKey('error')) {
-        throw PythonBridgeException(
-          raw['error'] as String? ?? 'Unknown error',
-        );
+        final errorMsg = raw['error'] as String? ?? 'Unknown error';
+        final traceback = raw['traceback'] as String?;
+        final fullMsg = traceback != null
+            ? '$errorMsg\n$traceback'
+            : errorMsg;
+        print(fullMsg);
+        throw PythonBridgeException(fullMsg);
       }
       final result = <String, List<SongResult>>{};
       for (final entry in raw.entries) {
@@ -155,9 +159,12 @@ class PythonBridge {
       }
       final raw = json.decode(jsonStr) as Map<String, dynamic>;
       if (raw.containsKey('error')) {
-        throw PythonBridgeException(
-          raw['error'] as String? ?? 'Download failed',
-        );
+        final errorMsg = raw['error'] as String? ?? 'Download failed';
+        final traceback = raw['traceback'] as String?;
+        final fullMsg = traceback != null
+            ? '$errorMsg\n$traceback'
+            : errorMsg;
+        throw PythonBridgeException(fullMsg);
       }
       return DownloadResult.fromJson(raw);
     } on PythonBridgeException {
