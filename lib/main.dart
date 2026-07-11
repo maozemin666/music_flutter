@@ -26,7 +26,10 @@ class MusicApp extends StatelessWidget {
     return MaterialApp(
       title: '音乐下载器',
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF1565C0),
+          brightness: Brightness.light,
+        ),
         useMaterial3: true,
         scaffoldBackgroundColor: Colors.white,
         appBarTheme: const AppBarTheme(
@@ -37,6 +40,12 @@ class MusicApp extends StatelessWidget {
             color: Colors.black87,
             fontSize: 20,
             fontWeight: FontWeight.w600,
+          ),
+        ),
+        snackBarTheme: SnackBarThemeData(
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
           ),
         ),
       ),

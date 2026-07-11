@@ -2,7 +2,9 @@
 """musicdl Python helper for Android (Chaquopy integration)."""
 import json
 import os
+import re
 import traceback
+from urllib.parse import urlparse
 
 
 # Defer heavy imports to avoid module-load failures from missing deps.
@@ -45,15 +47,12 @@ def _ensure_imports():
     IOUtils = _IOU
 
 
-# Global client cache -- init once, reuse across calls
+# 全局客户端缓存 —— 按需初始化，只初始化实际需要的源
 _CLIENT = None
+_CACHED_SOURCES = frozenset()  # 当前缓存中包含哪些源
 _LAST_INIT_ERROR = None
-_DEFAULT_SOURCES = [
-    "QQMusicClient",
-]
 
-# Download directory, set by Android via set_download_dir().
-# Falls back to temp dir if not explicitly set.
+# 下载目录，由 Android 通过 set_download_dir() 设置
 _DOWNLOAD_DIR = None
 
 
@@ -76,10 +75,24 @@ def _get_download_dir():
     return _DOWNLOAD_DIR
 
 
-def _get_client():
-    """Lazily create and cache the MusicClient. Returns None on failure."""
-    global _CLIENT, _LAST_INIT_ERROR
-    if _CLIENT is not None:
+def _get_client(source_keys=None):
+    """按需初始化 MusicClient，仅包含指定的源。返回 None 表示失败。
+
+    Args:
+        source_keys: musicdl 内部源名列表，如 ["QQMusicClient"]。
+                     传 None 或空列表则返回 None。
+
+    缓存策略：如果已缓存的 client 包含的源集合与请求完全一致，直接复用；
+    否则重建一个新的 MusicClient（轻量操作）。
+    """
+    global _CLIENT, _CACHED_SOURCES, _LAST_INIT_ERROR
+
+    if not source_keys:
+        return None
+    source_set = frozenset(source_keys)
+
+    # 缓存命中：源集合完全一致 → 直接复用
+    if _CLIENT is not None and _CACHED_SOURCES == source_set:
         return _CLIENT
 
     _ensure_imports()
@@ -88,14 +101,15 @@ def _get_client():
     logging.basicConfig(level=logging.INFO)
 
     out_dir = _get_download_dir()
-
-    cfg = {src: {"work_dir": out_dir} for src in _DEFAULT_SOURCES}
+    cfg = {src: {"work_dir": out_dir} for src in source_keys}
 
     try:
         _CLIENT = MusicClient(
-            music_sources=_DEFAULT_SOURCES,
+            music_sources=list(source_keys),
             init_music_clients_cfg=cfg,
         )
+        _CACHED_SOURCES = source_set
+        _LAST_INIT_ERROR = None
     except Exception as exc:
         _LAST_INIT_ERROR = (
             f"MusicClient init failed: {exc}\n{traceback.format_exc()}"
@@ -105,40 +119,286 @@ def _get_client():
     return _CLIENT
 
 
+def _get_source_client(source_key):
+    """获取单个源客户端（按需初始化后从 MusicClient 中取出）。"""
+    client = _get_client([source_key])
+    if client is None:
+        return None
+    return client.music_clients.get(source_key)
+# 源名称映射: musicdl 内部名 → 用户友好名
+_SOURCE_NAME_MAP = {
+    "QQMusicClient": "QQ音乐",
+    "NeteaseMusicClient": "网易云音乐",
+    "KuwoMusicClient": "酷我音乐",
+    "MiguMusicClient": "咪咕音乐",
+    "QianqianMusicClient": "千千音乐",
+}
+# 反向映射: 用户友好名 → musicdl 内部名
+_SOURCE_KEY_MAP = {v: k for k, v in _SOURCE_NAME_MAP.items()}
+
+
+def _extract_ext_from_url(url):
+    """从下载 URL 提取文件扩展名（兜底逻辑）。"""
+    if not url or not isinstance(url, str):
+        return None
+    # 去掉查询参数和片段
+    path = urlparse(url).path
+    # 取最后一个点后面的部分
+    if '.' in path:
+        ext = path.rsplit('.', 1)[-1].lower()
+        # 只接受合理的音频扩展名 (2-5 个字符)
+        if 2 <= len(ext) <= 5 and ext.isalnum():
+            return ext
+    return None
+
+
+def _try_parse_int(val):
+    """尝试将值解析为整数，支持字符串类型（如 '12345678'）。"""
+    if val is None:
+        return None
+    if isinstance(val, (int, float)):
+        return int(val) if val > 0 else None
+    if isinstance(val, str):
+        try:
+            return int(val)
+        except (ValueError, TypeError):
+            return None
+    return None
+
+
+def _extract_size_from_data(raw_data):
+    """从原始 API 返回数据中提取文件大小（兜底逻辑）。
+
+    音乐搜索流程中产生两类原始数据:
+      - raw_data['search']: QQ音乐搜索 API 返回的歌曲元信息
+      - raw_data['download']: 第三方解析 API (vkeys/xcvts等) 返回的下载信息
+
+    QQ音乐搜索 API 不包含文件大小字段，但第三方 API 通常会返回
+    size/filesize/file_size 等字段。本函数同时检查两类数据。
+    """
+    if not raw_data or not isinstance(raw_data, dict):
+        return None
+
+    # 候选字段名（按优先级排序，覆盖各种第三方 API 的命名习惯）
+    size_keys = (
+        'size', 'filesize', 'file_size', 'fileSize', 'song_size',
+        'song_filesize', 'music_size',
+    )
+
+    # 第一步: 从 download 数据中提取（第三方 API 响应，最可能有 size）
+    download_data = raw_data.get('download', {})
+    if isinstance(download_data, dict):
+        for key in size_keys:
+            val = _try_parse_int(download_data.get(key))
+            if val:
+                return _format_bytes(val)
+        # 有些 API 把 size 嵌套在 data 子对象里 (如 vkeys/xcvts)
+        inner = download_data.get('data', {})
+        if isinstance(inner, dict):
+            for key in size_keys:
+                val = _try_parse_int(inner.get(key))
+                if val:
+                    return _format_bytes(val)
+
+    # 第二步: 从 search 数据中提取（兜底，虽然 QQ 音乐搜索通常没有）
+    search_data = raw_data.get('search', {})
+    if isinstance(search_data, dict):
+        for key in ('size_flac', 'size_320', 'size_128', 'size_ogg', 'size_hq',
+                    'size128', 'size320', 'sizeflac', 'sizeape', 'sizeogg'):
+            val = _try_parse_int(search_data.get(key))
+            if val:
+                return _format_bytes(val)
+
+    return None
+
+
+def _extract_bitrate_from_data(raw_data):
+    """从原始 API 数据中提取比特率（用于文件大小估算）。"""
+    if not raw_data or not isinstance(raw_data, dict):
+        return None
+
+    br_keys = ('br', 'bitrate', 'bit_rate', 'bitRate', 'quality', 'rate')
+
+    # 从 download 数据提取
+    download_data = raw_data.get('download', {})
+    if isinstance(download_data, dict):
+        for key in br_keys:
+            val = _try_parse_int(download_data.get(key))
+            if val:
+                return val
+        inner = download_data.get('data', {})
+        if isinstance(inner, dict):
+            for key in br_keys:
+                val = _try_parse_int(inner.get(key))
+                if val:
+                    return val
+    return None
+
+
+def _estimate_size_from_bitrate(bitrate, duration_s):
+    """根据比特率(kbps)和时长(秒)估算文件大小（最后的兜底）。
+
+    公式: size_bytes ≈ bitrate_kbps × 1000 × duration_s / 8
+    """
+    if not bitrate or not duration_s:
+        return None
+    if not isinstance(bitrate, (int, float)) or bitrate <= 0:
+        return None
+    if not isinstance(duration_s, (int, float)) or duration_s <= 0:
+        return None
+    estimated_bytes = int(bitrate * 1000 * duration_s / 8)
+    if estimated_bytes <= 0:
+        return None
+    return _format_bytes(estimated_bytes)
+
+
+def _format_bytes(size_bytes):
+    """将字节数格式化为可读字符串。"""
+    if size_bytes <= 0:
+        return None
+    if size_bytes < 1024:
+        return f"{size_bytes} B"
+    elif size_bytes < 1024 * 1024:
+        return f"{size_bytes / 1024:.1f} KB"
+    else:
+        return f"{size_bytes / (1024 * 1024):.1f} MB"
+
+
 def _song_to_dict(song):
-    """Convert a SongInfo dataclass to a JSON-safe dict."""
+    """Convert a SongInfo dataclass to a JSON-safe dict.
+
+    在 Android 环境中，AudioLinkTester.test() 发出的 HEAD/GET 请求
+    可能无法获取 Content-Length 头（CDN 使用 chunked 传输），导致
+    file_size 和 file_size_bytes 为空。本函数通过多层兜底策略补全:
+
+      1. 优先使用 SongInfo 自身的 ext / file_size / file_size_bytes
+      2. ext 兜底: 从 download_url 路径提取扩展名
+      3. fileSize 兜底: 从 raw_data['download']（第三方 API 响应）
+         和 raw_data['search'] 中提取 size 字段
+      4. fileSize 最终兜底: 根据 比特率 × 时长 估算
+    """
+    raw_data = getattr(song, "raw_data", {}) or {}
+    raw_search = raw_data.get("search", {})
+    download_url = song.download_url
+
+    # 源名称映射
+    source_name = _SOURCE_NAME_MAP.get(song.source, song.source or "")
+
+    # ext 兜底: 如果为 None 或 "NULL"，尝试从 URL 提取
+    ext = song.ext
+    if not ext or ext == "NULL":
+        ext = _extract_ext_from_url(download_url) or ""
+
+    # fileSize 兜底（三层策略）
+    file_size = song.file_size
+    file_size_bytes = song.file_size_bytes
+
+    if (not file_size or file_size == "NULL") and (not file_size_bytes or file_size_bytes == 0):
+        # 策略1: 从 raw_data 提取（优先 download → search）
+        file_size = _extract_size_from_data(raw_data)
+
+    if (not file_size or file_size == "NULL") and (not file_size_bytes or file_size_bytes == 0):
+        # 策略2: 根据比特率估算（最后兜底）
+        # 优先用 song.bitrate，其次从 raw_data 提取，再次根据扩展名猜
+        bitrate = song.bitrate or _extract_bitrate_from_data(raw_data)
+        if not bitrate and ext:
+            # 常见格式默认比特率 (kbps)
+            _DEFAULT_BITRATES = {
+                'flac': 900, 'ape': 900, 'wav': 1411, 'alac': 900,
+                'mp3': 320, 'aac': 256, 'm4a': 256, 'ogg': 320,
+                'wma': 192, 'opus': 160,
+            }
+            bitrate = _DEFAULT_BITRATES.get(ext.lower(), 320)
+        file_size = _estimate_size_from_bitrate(bitrate, song.duration_s)
+
+    # 如果仍然为空，设为空字符串
+    if not file_size or file_size == "NULL":
+        file_size = ""
+
+    # fileSizeBytes: 如果仍为 0，也尝试从 raw_data 取
+    if not file_size_bytes or file_size_bytes == 0:
+        file_size_bytes = raw_search.get("size320") or raw_search.get("size_flac") or 0
+
     return {
-        "source": song.source,
+        "source": source_name,
+        "sourceKey": song.source or "",
         "songName": song.song_name,
         "singers": song.singers,
         "album": song.album,
-        "ext": song.ext,
-        "fileSize": song.file_size,
-        "fileSizeBytes": song.file_size_bytes,
+        "ext": ext,
+        "fileSize": file_size,
+        "fileSizeBytes": file_size_bytes,
         "durationS": song.duration_s,
         "duration": song.duration,
         "bitrate": song.bitrate,
         "coverUrl": song.cover_url,
-        "downloadUrl": song.download_url,
+        "downloadUrl": download_url,
         "identifier": getattr(song, "identifier", None),
         # Keep raw search data for download re-parsing
-        "rawSearch": getattr(song, "raw_data", {}).get("search", {}),
+        "rawSearch": raw_search,
     }
 
 
-def search(keyword):
-    """Search for songs by keyword. Returns JSON string."""
+def _is_playlist_url(text):
+    """检测输入是否为歌单链接（QQ音乐 / 网易云音乐）。"""
+    if not text or not isinstance(text, str):
+        return False
+    return bool(
+        re.search(r'music\.163\.com.*(?:playlist|song\?id)', text)
+        or re.search(r'y\.qq\.com.*(?:playlist|songlist|disstid|songDetail)', text)
+    )
+
+
+def search(keyword, source_names=None):
+    """搜索歌曲 / 解析歌单。返回 JSON 字符串。
+
+    智能路由：
+      - 如果 keyword 是歌单链接 → 自动调用歌单解析
+      - 否则 → 按关键词搜索
+
+    Args:
+        keyword: 搜索关键词 或 歌单链接。
+        source_names: 可选，指定搜索的音乐源显示名（如 ["QQ音乐"]）。
+                      不传则默认使用 QQ音乐 + 网易云音乐 两个源。
+                      如果是歌单链接，此参数被忽略（由链接自身决定源）。
+    """
+    # 歌单链接 → 自动路由到歌单解析
+    if _is_playlist_url(keyword):
+        return _do_parse_playlist(keyword)
+
+    return _do_search(keyword, source_names)
+
+
+def _resolve_source_keys(source_names):
+    """将用户友好名列表转为 musicdl 内部源名列表。
+
+    默认返回 QQ音乐 + 网易云音乐 两个源。
+    注意：Chaquopy 从 Kotlin 传入的 List 是 Java ArrayList，
+    需要显式 list() 转换才能被 Python 迭代。
+    """
+    if not source_names:
+        return ["QQMusicClient", "NeteaseMusicClient"]
+    # list() 确保兼容 Java ArrayList（Chaquopy 传参）
+    return [_SOURCE_KEY_MAP.get(str(n), str(n)) for n in list(source_names)]
+
+
+def _do_search(keyword, source_names=None):
+    """按关键词搜索歌曲。仅初始化 UI 选中的源。"""
     try:
         _ensure_imports()
-        client = _get_client()
+        source_keys = _resolve_source_keys(source_names)
+
+        client = _get_client(source_keys)
         if client is None:
             return json.dumps(
                 {"error": _LAST_INIT_ERROR or "MusicClient not initialized"},
                 ensure_ascii=False,
             )
+
         results = client.search(keyword)
+        # 结果已按初始化源过滤，无需二次过滤
         serialized = {
-            src: [_song_to_dict(s) for s in songs]
+            _SOURCE_NAME_MAP.get(src, src): [_song_to_dict(s) for s in songs]
             for src, songs in results.items()
         }
         return json.dumps(serialized, ensure_ascii=False)
@@ -150,42 +410,70 @@ def search(keyword):
 
 
 def download(song_json):
-    """Download a single song from a JSON string. Returns JSON string.
-    
-    The search results have empty download_url (simplified _search).
-    This function re-parses the song info via QQ source to get a real download URL
-    before downloading.
+    """下载单首歌曲。返回 JSON 字符串。
+
+    策略：
+      1. 如果搜索阶段已解析出有效 downloadUrl，直接 HTTP 下载（最快）。
+      2. 否则回退到第三方 API → 官方 API 重新解析。
+
+    song_json 必须包含 'sourceKey'（如 'QQMusicClient'）用于路由到正确源。
+    仅初始化该歌曲对应的源客户端。
     """
     try:
         _ensure_imports()
         data = json.loads(song_json)
         song_id = data.get("identifier", "")
         search_result = data.get("rawSearch", {})
+        source_key = data.get("sourceKey", "QQMusicClient")
+        pre_resolved_url = data.get("downloadUrl", "")
+        pre_ext = data.get("ext", "")
 
-        if not song_id or not search_result:
+        if not song_id:
             return json.dumps(
-                {"error": "Missing song identifier or search data for download"},
+                {"error": "Missing song identifier for download"},
                 ensure_ascii=False,
             )
 
-        client = _get_client()
-        if client is None:
+        # 按需初始化：只初始化这首歌对应的源
+        src_client = _get_source_client(source_key)
+        if src_client is None:
             return json.dumps(
-                {"error": _LAST_INIT_ERROR or "MusicClient not initialized"},
+                {"error": _LAST_INIT_ERROR or f"Music client '{source_key}' not initialized"},
                 ensure_ascii=False,
             )
 
-        qq_client = client.music_clients.get("QQMusicClient")
-        if qq_client is None:
+        song_info = SongInfo(source=source_key)
+        out_dir = _get_download_dir()
+
+        # 策略1: 使用搜索阶段已解析的直链
+        if pre_resolved_url and str(pre_resolved_url).startswith("http"):
+            song_name = data.get("songName", "unknown")
+            singers = data.get("singers", "")
+            ext = pre_ext or _extract_ext_from_url(pre_resolved_url) or "mp3"
+            save_name = sanitize_filename(f"{song_name} - {singers}.{ext}")
+            save_path = os.path.join(out_dir, save_name)
+            IOUtils.touchdir(out_dir)
+
+            try:
+                _do_http_download(pre_resolved_url, save_path, src_client)
+                return json.dumps(
+                    {"status": "ok", "savePath": save_path},
+                    ensure_ascii=False,
+                )
+            except Exception:
+                # 直链过期 → 回退到重新解析
+                pass
+
+        # 策略2: 重新解析下载链接（第三方 API 优先，官方 API 兜底）
+        if not search_result:
             return json.dumps(
-                {"error": "QQMusicClient not found"},
+                {"error": f"No download URL and no search data for song {song_id}"},
                 ensure_ascii=False,
             )
 
-        # Parse real download URL
-        song_info = qq_client._parsewithofficialapiv1(search_result=search_result)
+        song_info = src_client._parsewiththirdpartapis(search_result=search_result)
         if not song_info or not song_info.with_valid_download_url:
-            song_info = qq_client._parsewiththirdpartapis(search_result=search_result)
+            song_info = src_client._parsewithofficialapiv1(search_result=search_result)
 
         if not song_info or not song_info.with_valid_download_url:
             return json.dumps(
@@ -193,11 +481,121 @@ def download(song_json):
                 ensure_ascii=False,
             )
 
-        song_info.work_dir = _get_download_dir()
+        song_info.work_dir = out_dir
         IOUtils.touchdir(song_info.work_dir)
-        qq_client.download([song_info])
+        src_client.download([song_info])
         return json.dumps(
             {"status": "ok", "savePath": getattr(song_info, "save_path", "")},
+            ensure_ascii=False,
+        )
+    except Exception as exc:
+        return json.dumps(
+            {"error": str(exc), "traceback": traceback.format_exc()},
+            ensure_ascii=False,
+        )
+
+
+def _do_http_download(url, save_path, src_client):
+    """Simple HTTP download with streaming, using the source client's session."""
+    headers = getattr(src_client, 'default_download_headers', {}) or {}
+    cookies = getattr(src_client, 'default_download_cookies', {}) or {}
+    session = getattr(src_client, 'session', None)
+
+    if session:
+        resp = session.get(url, headers=headers, cookies=cookies, stream=True, timeout=30)
+    else:
+        resp = requests.get(url, headers=headers, cookies=cookies, stream=True, timeout=30)
+    resp.raise_for_status()
+
+    with open(save_path, "wb") as fp:
+        for chunk in resp.iter_content(chunk_size=8192):
+            if chunk:
+                fp.write(chunk)
+
+
+def sanitize_filename(name):
+    """Sanitize a filename by removing/replacing invalid characters."""
+    invalid_chars = r'[<>:"/\\|?*]'
+    sanitized = re.sub(invalid_chars, '_', name)
+    # Trim trailing spaces and dots (Windows restriction)
+    sanitized = sanitized.rstrip('. ')
+    if not sanitized:
+        sanitized = "unknown"
+    # Limit length to avoid path-too-long issues
+    if len(sanitized) > 200:
+        sanitized = sanitized[:200]
+    return sanitized
+
+
+def parse_playlist(playlist_url):
+    """解析歌单链接（QQ/网易云），返回 JSON。
+
+    返回格式与 search() 一致: {source_name: [song_dict, ...]}
+    自动检测链接对应的源，只初始化该源。
+    """
+    return _do_parse_playlist(playlist_url)
+
+
+def _do_parse_playlist(playlist_url):
+    """内部实现：解析歌单，只初始化匹配的源。"""
+    try:
+        _ensure_imports()
+
+        # 根据链接域名判断源，只初始化该源
+        if '163.com' in playlist_url:
+            source_keys = ["NeteaseMusicClient"]
+        elif 'qq.com' in playlist_url:
+            source_keys = ["QQMusicClient"]
+        else:
+            # 兜底：两个源都试
+            source_keys = ["QQMusicClient", "NeteaseMusicClient"]
+
+        client = _get_client(source_keys)
+        if client is None:
+            return json.dumps(
+                {"error": _LAST_INIT_ERROR or "MusicClient not initialized"},
+                ensure_ascii=False,
+            )
+        song_infos = client.parseplaylist(playlist_url)
+        if not song_infos:
+            return json.dumps(
+                {"error": f"No songs found in playlist: {playlist_url}"},
+                ensure_ascii=False,
+            )
+        grouped = {}
+        for si in song_infos:
+            source_name = _SOURCE_NAME_MAP.get(si.source, si.source or "")
+            grouped.setdefault(source_name, []).append(_song_to_dict(si))
+        return json.dumps(grouped, ensure_ascii=False)
+    except Exception as exc:
+        return json.dumps(
+            {"error": str(exc), "traceback": traceback.format_exc()},
+            ensure_ascii=False,
+        )
+
+
+def batch_download(songs_json):
+    """Download multiple songs. songs_json is a JSON array of song dicts.
+
+    Returns JSON with per-song results.
+    """
+    try:
+        _ensure_imports()
+        songs = json.loads(songs_json)
+        if not isinstance(songs, list):
+            songs = [songs]
+
+        results = []
+        for song_data in songs:
+            song_json = json.dumps(song_data, ensure_ascii=False)
+            result_str = download(song_json)
+            result = json.loads(result_str)
+            result["songName"] = song_data.get("songName", "")
+            results.append(result)
+
+        ok_count = sum(1 for r in results if r.get("status") == "ok")
+        return json.dumps(
+            {"results": results, "okCount": ok_count, "totalCount": len(results)},
             ensure_ascii=False,
         )
     except Exception as exc:

@@ -30,7 +30,8 @@ class MainActivity : FlutterActivity() {
                         result.error("INVALID_ARGS", "keyword is required", null)
                         return@setMethodCallHandler
                     }
-                    searchSongs(keyword, result)
+                    val sources: List<String>? = call.argument<List<String>>("sources")
+                    searchSongs(keyword, sources, result)
                 }
 
                 "download" -> {
@@ -44,6 +45,24 @@ class MainActivity : FlutterActivity() {
 
                 "getVersion" -> {
                     getMusicDlVersion(result)
+                }
+
+                "parsePlaylist" -> {
+                    val playlistUrl = call.argument<String>("playlistUrl") ?: ""
+                    if (playlistUrl.isBlank()) {
+                        result.error("INVALID_ARGS", "playlistUrl is required", null)
+                        return@setMethodCallHandler
+                    }
+                    parsePlaylist(playlistUrl, result)
+                }
+
+                "batchDownload" -> {
+                    val songsJson = call.argument<String>("songsJson") ?: ""
+                    if (songsJson.isBlank()) {
+                        result.error("INVALID_ARGS", "songsJson is required", null)
+                        return@setMethodCallHandler
+                    }
+                    batchDownload(songsJson, result)
                 }
 
                 else -> {
@@ -69,11 +88,15 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun searchSongs(keyword: String, result: MethodChannel.Result) {
+    private fun searchSongs(keyword: String, sources: List<String>?, result: MethodChannel.Result) {
         try {
             val py = Python.getInstance()
             val module = py.getModule("music_helper")
-            val jsonResult = module.callAttr("search", keyword)
+            val jsonResult = if (sources != null && sources.isNotEmpty()) {
+                module.callAttr("search", keyword, sources)
+            } else {
+                module.callAttr("search", keyword)
+            }
             val jsonStr = jsonResult.toString()
             result.success(jsonStr)
         } catch (e: Exception) {
@@ -103,6 +126,32 @@ class MainActivity : FlutterActivity() {
             result.success(version)
         } catch (e: Exception) {
             Log.e(TAG, "getVersion error", e)
+            result.error("PYTHON_ERROR", e.message ?: "Unknown error", null)
+        }
+    }
+
+    private fun parsePlaylist(playlistUrl: String, result: MethodChannel.Result) {
+        try {
+            val py = Python.getInstance()
+            val module = py.getModule("music_helper")
+            val jsonResult = module.callAttr("parse_playlist", playlistUrl)
+            val jsonStr = jsonResult.toString()
+            result.success(jsonStr)
+        } catch (e: Exception) {
+            Log.e(TAG, "parsePlaylist error", e)
+            result.error("PYTHON_ERROR", e.message ?: "Unknown error", null)
+        }
+    }
+
+    private fun batchDownload(songsJson: String, result: MethodChannel.Result) {
+        try {
+            val py = Python.getInstance()
+            val module = py.getModule("music_helper")
+            val jsonResult = module.callAttr("batch_download", songsJson)
+            val jsonStr = jsonResult.toString()
+            result.success(jsonStr)
+        } catch (e: Exception) {
+            Log.e(TAG, "batchDownload error", e)
             result.error("PYTHON_ERROR", e.message ?: "Unknown error", null)
         }
     }

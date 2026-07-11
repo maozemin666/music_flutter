@@ -15,10 +15,11 @@ class _MusicListPageState extends State<MusicListPage> {
     fontSize: 12,
     color: Colors.grey,
   );
-  static const TextStyle _dotStyle = TextStyle(color: Colors.grey);
+
   final _controller = TextEditingController();
-  List<Song> _songs = [];
+  List<SongInfo> _songs = [];
   bool _isSearching = false;
+  bool _isDownloading = false;
   String? _errorMessage;
 
   final Set<int> _selectedIds = {};
@@ -43,30 +44,51 @@ class _MusicListPageState extends State<MusicListPage> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            padding:
+                const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             child: _buildSourceSelector(),
           ),
           Padding(
-            padding: const EdgeInsetsGeometry.symmetric(
-              horizontal: 12,
-              vertical: 8,
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: _buildSearchField(),
           ),
           Expanded(child: _buildBody()),
+          if (!_isSearching && _songs.isNotEmpty) _buildBottomBar(),
         ],
       ),
     );
   }
 
+  // ======================== 音乐源选择器 ========================
   Widget _buildSourceSelector() {
+    final allSelected = _selectedSources.length == _sources.length;
     return Row(
       children: [
         const Text(
           '选择音乐源',
           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: 4),
+        GestureDetector(
+          onTap: () {
+            setState(() {
+              if (allSelected) {
+                _selectedSources.clear();
+              } else {
+                _selectedSources.addAll(_sources);
+              }
+            });
+          },
+          child: Text(
+            allSelected ? '取消' : '全选',
+            style: TextStyle(
+              fontSize: 13,
+              color: Colors.blue.shade700,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
         Expanded(
           child: Wrap(
             spacing: 8,
@@ -87,7 +109,8 @@ class _MusicListPageState extends State<MusicListPage> {
                 selectedColor: Colors.blue.shade100,
                 backgroundColor: Colors.grey.shade200,
                 labelStyle: TextStyle(
-                  color: isSelected ? Colors.blue.shade900 : Colors.black87,
+                  color:
+                      isSelected ? Colors.blue.shade900 : Colors.black87,
                 ),
               );
             }).toList(),
@@ -97,6 +120,7 @@ class _MusicListPageState extends State<MusicListPage> {
     );
   }
 
+  // ======================== 搜索框 ========================
   Widget _buildSearchField() {
     return Row(
       children: [
@@ -105,18 +129,17 @@ class _MusicListPageState extends State<MusicListPage> {
             controller: _controller,
             cursorColor: Colors.blue,
             textInputAction: TextInputAction.search,
-            onSubmitted: (value) {
-              if (value.trim().isNotEmpty) _search(value.trim());
-            },
+            onSubmitted: (value) => _handleSubmit(value.trim()),
             decoration: InputDecoration(
-              hintText: '关键词或歌单链接',
+              hintText: '关键词或歌单链接（QQ/网易云）',
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(30),
                 borderSide: BorderSide.none,
               ),
               filled: true,
               fillColor: Colors.grey.shade100,
-              contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
               suffixIcon: _controller.text.isNotEmpty || _isSearching
                   ? IconButton(
                       icon: const Icon(Icons.clear, size: 20),
@@ -129,46 +152,45 @@ class _MusicListPageState extends State<MusicListPage> {
         ),
         const SizedBox(width: 8),
         ElevatedButton(
-          onPressed: () {
-            final text = _controller.text.trim();
-            if (text.isNotEmpty) _search(text);
-          },
+          onPressed: _isSearching
+              ? null
+              : () => _handleSubmit(_controller.text.trim()),
           style: ElevatedButton.styleFrom(
             backgroundColor: Colors.blue,
             foregroundColor: Colors.white,
+            disabledBackgroundColor: Colors.blue.shade200,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(30),
             ),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+            padding:
+                const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
             textStyle: const TextStyle(fontSize: 14),
           ),
-          child: const Text('立即搜索'),
+          child: Text(_isSearching ? '搜索中...' : '立即搜索'),
         ),
       ],
     );
   }
 
-  void _clearSearch() {
-    _controller.clear();
-    setState(() {
-      _songs = [];
-      _errorMessage = null;
-    });
+  void _handleSubmit(String text) {
+    if (text.isEmpty) return;
+    _search(text);
   }
 
+  // ======================== 搜索 ========================
   Future<void> _search(String keyword) async {
     setState(() {
       _isSearching = true;
       _errorMessage = null;
+      _selectedIds.clear();
     });
 
     try {
-      final response = await PythonBridge.search(keyword);
-      final allSongs = <Song>[];
+      final response = await PythonBridge.search(keyword,
+          sources: _selectedSources.toList());
+      final allSongs = <SongInfo>[];
       for (final entry in response.entries) {
-        allSongs.addAll(
-          entry.value.map((r) => Song.fromSongResult(r.toJson())),
-        );
+        allSongs.addAll(entry.value);
       }
       setState(() {
         _songs = allSongs;
@@ -179,6 +201,7 @@ class _MusicListPageState extends State<MusicListPage> {
         _isSearching = false;
         _errorMessage = _extractBrief(e.message);
       });
+      print(_errorMessage);
     } catch (e) {
       setState(() {
         _isSearching = false;
@@ -187,10 +210,17 @@ class _MusicListPageState extends State<MusicListPage> {
     }
   }
 
-  /// 从 Python traceback 中提取最后一行有意义的信息.
+  void _clearSearch() {
+    _controller.clear();
+    setState(() {
+      _songs = [];
+      _errorMessage = null;
+      _selectedIds.clear();
+    });
+  }
+
   String _extractBrief(String raw) {
     final lines = raw.split('\n');
-    // 从后往前找第一个非空行
     for (var i = lines.length - 1; i >= 0; i--) {
       final line = lines[i].trim();
       if (line.isNotEmpty && !line.startsWith('File ')) {
@@ -200,6 +230,7 @@ class _MusicListPageState extends State<MusicListPage> {
     return raw.length > 120 ? '${raw.substring(0, 120)}...' : raw;
   }
 
+  // ======================== 主体区域 ========================
   Widget _buildBody() {
     if (_isSearching) {
       return const Center(child: CircularProgressIndicator());
@@ -215,7 +246,8 @@ class _MusicListPageState extends State<MusicListPage> {
       itemCount: _songs.length,
       separatorBuilder: (_, __) =>
           Divider(height: 0.5, thickness: 0.5, color: Colors.grey.shade300),
-      itemBuilder: (context, index) => _buildSongTile(_songs[index], index),
+      itemBuilder: (context, index) =>
+          _buildSongTile(_songs[index], index),
     );
   }
 
@@ -227,7 +259,7 @@ class _MusicListPageState extends State<MusicListPage> {
           Icon(Icons.music_note, size: 64, color: Colors.grey.shade300),
           const SizedBox(height: 12),
           Text(
-            '\u8F93\u5165\u5173\u952E\u8BCD\u641C\u7D22QQ\u97F3\u4E50',
+            '输入关键词搜索 QQ音乐 / 网易云音乐',
             style: TextStyle(fontSize: 15, color: Colors.grey.shade500),
           ),
         ],
@@ -244,9 +276,9 @@ class _MusicListPageState extends State<MusicListPage> {
           children: [
             Icon(Icons.error_outline, size: 64, color: Colors.red.shade300),
             const SizedBox(height: 12),
-            Text(
-              '\u641C\u7D22\u5931\u8D25',
-              style: TextStyle(fontSize: 15, color: Colors.red.shade400),
+            const Text(
+              '搜索失败',
+              style: TextStyle(fontSize: 15, color: Colors.red),
             ),
             const SizedBox(height: 8),
             Text(
@@ -256,9 +288,9 @@ class _MusicListPageState extends State<MusicListPage> {
             ),
             const SizedBox(height: 16),
             TextButton.icon(
-              onPressed: () => _search(_controller.text.trim()),
+              onPressed: () => _handleSubmit(_controller.text.trim()),
               icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('\u91CD\u8BD5'),
+              label: const Text('重试'),
             ),
           ],
         ),
@@ -266,12 +298,12 @@ class _MusicListPageState extends State<MusicListPage> {
     );
   }
 
-  Widget _buildSongTile(Song song, int index) {
+  // ======================== 歌曲条目 ========================
+  Widget _buildSongTile(SongInfo song, int index) {
     final isSelected = _selectedIds.contains(index);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        // 复选框
         Checkbox(
           value: isSelected,
           onChanged: (selected) {
@@ -284,50 +316,37 @@ class _MusicListPageState extends State<MusicListPage> {
             });
           },
           side: BorderSide(
-            color: isSelected ? Colors.blue : Colors.grey.shade200,
+            color: isSelected ? Colors.blue : Colors.grey.shade300,
             width: 1.5,
           ),
-          fillColor: MaterialStateProperty.resolveWith<Color>((states) {
-            if (states.contains(MaterialState.selected)) {
+          fillColor: WidgetStateProperty.resolveWith<Color>((states) {
+            if (states.contains(WidgetState.selected)) {
               return Colors.blue;
             }
-            return Colors.transparent; // 未选中背景完全透明
+            return Colors.transparent;
           }),
           checkColor: Colors.white,
           materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
           visualDensity: VisualDensity.compact,
         ),
-        // 内容区域（可点击弹出菜单）
         Expanded(
           child: InkWell(
-            onTap: () => _showSongMenu(song),
+            onTap: () => _downloadSong(song),
             borderRadius: BorderRadius.circular(8),
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+              padding:
+                  const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
               child: Row(
                 children: [
-                  // 封面占位
-                  Container(
-                    width: 48,
-                    height: 48,
-                    decoration: BoxDecoration(
-                      color: Colors.blue.shade50,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Icon(
-                      Icons.music_note,
-                      color: Colors.blue.shade400,
-                      size: 24,
-                    ),
-                  ),
+                  // 封面图片
+                  _buildCover(song),
                   const SizedBox(width: 12),
-                  // 信息列
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${song.name} - ${song.artist}',
+                          song.displayTitle,
                           style: const TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
@@ -341,6 +360,16 @@ class _MusicListPageState extends State<MusicListPage> {
                       ],
                     ),
                   ),
+                  // 下载图标
+                  if (SongInfo.isValid(song.downloadUrl))
+                    Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: Icon(
+                        Icons.download,
+                        size: 20,
+                        color: Colors.blue.shade400,
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -350,31 +379,81 @@ class _MusicListPageState extends State<MusicListPage> {
     );
   }
 
-  Widget _buildMetaRow(Song song) {
+  Widget _buildCover(SongInfo song) {
+    final coverUrl = song.coverUrl;
+    return Container(
+      width: 48,
+      height: 48,
+      decoration: BoxDecoration(
+        color: Colors.grey.shade200,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: coverUrl != null &&
+              coverUrl.isNotEmpty &&
+              coverUrl.startsWith('http')
+          ? ClipRRect(
+              borderRadius: BorderRadius.circular(6),
+              child: Image.network(
+                coverUrl,
+                width: 48,
+                height: 48,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) => Icon(
+                  Icons.music_note,
+                  color: Colors.blue.shade400,
+                  size: 24,
+                ),
+                loadingBuilder: (context, child, loadingProgress) {
+                  if (loadingProgress == null) return child;
+                  return Center(
+                    child: SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.blue.shade300,
+                      ),
+                    ),
+                  );
+                },
+              ),
+            )
+          : Icon(
+              Icons.music_note,
+              color: Colors.blue.shade400,
+              size: 24,
+            ),
+    );
+  }
+
+  Widget _buildMetaRow(SongInfo song) {
     final List<Widget> children = [];
 
-    // 辅助函数：判断字符串是否有效（非null、非空、非"NULL"）
-    bool isValid(String? value) {
-      return value != null && value.isNotEmpty && value != 'NULL';
-    }
-
-    if (isValid(song.album)) {
+    if (SongInfo.isValid(song.album)) {
       children.add(Text(song.album!, style: _metaTextStyle));
     }
-    if (isValid(song.ext)) {
-      if (children.isNotEmpty) children.add(const Text('·', style: _dotStyle));
+    if (SongInfo.isValid(song.ext)) {
+      if (children.isNotEmpty) {
+        children.add(const Text(' · ', style: _metaTextStyle));
+      }
       children.add(Text(song.ext!, style: _metaTextStyle));
     }
-    if (isValid(song.fileSize)) {
-      if (children.isNotEmpty) children.add(const Text('·', style: _dotStyle));
+    if (SongInfo.isValid(song.fileSize)) {
+      if (children.isNotEmpty) {
+        children.add(const Text(' · ', style: _metaTextStyle));
+      }
       children.add(Text(song.fileSize!, style: _metaTextStyle));
     }
-    if (isValid(song.duration)) {
-      if (children.isNotEmpty) children.add(const Text('·', style: _dotStyle));
+    if (SongInfo.isValid(song.duration)) {
+      if (children.isNotEmpty) {
+        children.add(const Text(' · ', style: _metaTextStyle));
+      }
       children.add(Text(song.duration!, style: _metaTextStyle));
     }
-    if (isValid(song.source)) {
-      if (children.isNotEmpty) children.add(const Text('·', style: _dotStyle));
+    if (SongInfo.isValid(song.source)) {
+      if (children.isNotEmpty) {
+        children.add(const Text(' · ', style: _metaTextStyle));
+      }
       children.add(
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
@@ -395,31 +474,82 @@ class _MusicListPageState extends State<MusicListPage> {
     }
 
     if (children.isEmpty) return const SizedBox.shrink();
-    return Wrap(spacing: 4, runSpacing: 2, children: children);
+    return Row(children: children);
   }
 
-  void _showSongMenu(Song song) {
-    showModalBottomSheet(
-      context: context,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+  // ======================== 底部批量操作栏 ========================
+  Widget _buildBottomBar() {
+    final selectedCount = _selectedIds.length;
+    final allSelected = selectedCount == _songs.length;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border(top: BorderSide(color: Colors.grey.shade200)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.05),
+            blurRadius: 4,
+            offset: const Offset(0, -2),
+          ),
+        ],
+      ),
+      child: SafeArea(
+        child: Row(
           children: [
-            ListTile(
-              leading: const Icon(Icons.download),
-              title: const Text('\u4E0B\u8F7D'),
-              subtitle: Text(song.name),
+            GestureDetector(
               onTap: () {
-                Navigator.pop(ctx);
-                _downloadSong(song);
+                setState(() {
+                  if (allSelected) {
+                    _selectedIds.clear();
+                  } else {
+                    for (var i = 0; i < _songs.length; i++) {
+                      _selectedIds.add(i);
+                    }
+                  }
+                });
               },
+              child: Text(
+                allSelected ? '取消全选' : '全选',
+                style: TextStyle(
+                  fontSize: 14,
+                  color: Colors.blue.shade700,
+                ),
+              ),
             ),
-            ListTile(
-              leading: const Icon(Icons.info_outline),
-              title: Text('\u6B4C\u624B: ${song.artist}'),
-              subtitle: song.album != null
-                  ? Text('\u4E13\u8F91: ${song.album}')
+            const Spacer(),
+            Text(
+              '已选 $selectedCount 首',
+              style: const TextStyle(fontSize: 13, color: Colors.grey),
+            ),
+            const SizedBox(width: 12),
+            ElevatedButton.icon(
+              onPressed: selectedCount > 0 && !_isDownloading
+                  ? () => _batchDownload()
                   : null,
+              icon: _isDownloading
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.download, size: 18),
+              label: Text(_isDownloading ? '下载中...' : '下载选中'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.blue,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: Colors.blue.shade200,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                textStyle: const TextStyle(fontSize: 13),
+              ),
             ),
           ],
         ),
@@ -427,31 +557,91 @@ class _MusicListPageState extends State<MusicListPage> {
     );
   }
 
-  Future<void> _downloadSong(Song song) async {
+  // ======================== 下载逻辑 ========================
+  Future<void> _downloadSong(SongInfo song) async {
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('\u5F00\u59CB\u4E0B\u8F7D...')),
+      SnackBar(
+        content: Text('开始下载: ${song.displayTitle}'),
+        duration: const Duration(seconds: 2),
+      ),
     );
     try {
-      final result = await PythonBridge.download(
-        SongResult.fromJson(song.toJson()),
-      );
+      final result = await PythonBridge.download(song);
+      if (!mounted) return;
       if (result.isOk) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('\u4E0B\u8F7D\u5B8C\u6210: ${result.savePath ?? ""}'),
+            content: Text('下载完成: ${result.savePath ?? ""}'),
+            backgroundColor: Colors.green,
           ),
         );
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('\u4E0B\u8F7D\u5931\u8D25: ${result.error ?? ""}'),
+            content: Text('下载失败: ${result.error ?? "未知错误"}'),
+            backgroundColor: Colors.red,
           ),
         );
       }
     } catch (e) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('\u4E0B\u8F7D\u5F02\u5E38: $e')));
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('下载异常: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
+  Future<void> _batchDownload() async {
+    if (_selectedIds.isEmpty) return;
+
+    setState(() => _isDownloading = true);
+
+    final selectedSongs =
+        _selectedIds.map((i) => _songs[i]).toList();
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('开始批量下载 ${selectedSongs.length} 首歌曲...'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+
+    try {
+      final result = await PythonBridge.batchDownload(selectedSongs);
+      if (!mounted) return;
+      setState(() => _isDownloading = false);
+
+      final failed =
+          result.results.where((r) => !r.isOk).toList();
+      if (failed.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('全部下载完成！成功 ${result.okCount}/${result.totalCount} 首'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+                '下载完成：成功 ${result.okCount} 首，失败 ${failed.length} 首'),
+            backgroundColor: Colors.orange,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isDownloading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('批量下载异常: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
     }
   }
 }
