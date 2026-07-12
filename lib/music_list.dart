@@ -1,4 +1,5 @@
 ﻿import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'music_model.dart';
 import 'python_bridge.dart';
@@ -15,6 +16,7 @@ class _MusicListPageState extends State<MusicListPage> {
     fontSize: 12,
     color: Colors.grey,
   );
+  static const _prefsKey = 'selected_sources';
 
   final _controller = TextEditingController();
   List<SongInfo> _songs = [];
@@ -24,7 +26,36 @@ class _MusicListPageState extends State<MusicListPage> {
 
   final Set<int> _selectedIds = {};
   final _sources = ['QQ音乐', '网易云音乐'];
-  final Set<String> _selectedSources = {'QQ音乐'};
+  final Set<String> _selectedSources = {};
+  bool _prefsLoaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSelectedSources();
+  }
+
+  Future<void> _loadSelectedSources() async {
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getStringList(_prefsKey);
+    if (mounted) {
+      setState(() {
+        if (saved != null && saved.isNotEmpty) {
+          _selectedSources.addAll(saved.where((s) => _sources.contains(s)));
+        }
+        // 兜底：如果没存过或全无效，默认选QQ音乐
+        if (_selectedSources.isEmpty) {
+          _selectedSources.add('QQ音乐');
+        }
+        _prefsLoaded = true;
+      });
+    }
+  }
+
+  Future<void> _saveSelectedSources() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_prefsKey, _selectedSources.toList());
+  }
 
   @override
   void dispose() {
@@ -43,15 +74,19 @@ class _MusicListPageState extends State<MusicListPage> {
       ),
       body: Column(
         children: [
+          const SizedBox(height: 4),
+          // 音乐源选择卡片
           Padding(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             child: _buildSourceSelector(),
           ),
+          const SizedBox(height: 10),
+          // 搜索栏
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             child: _buildSearchField(),
           ),
+          const SizedBox(height: 8),
           Expanded(child: _buildBody()),
           if (!_isSearching && _songs.isNotEmpty) _buildBottomBar(),
         ],
@@ -61,62 +96,58 @@ class _MusicListPageState extends State<MusicListPage> {
 
   // ======================== 音乐源选择器 ========================
   Widget _buildSourceSelector() {
-    final allSelected = _selectedSources.length == _sources.length;
-    return Row(
-      children: [
-        const Text(
-          '选择音乐源',
-          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
-        ),
-        const SizedBox(width: 4),
-        GestureDetector(
-          onTap: () {
-            setState(() {
-              if (allSelected) {
-                _selectedSources.clear();
-              } else {
-                _selectedSources.addAll(_sources);
-              }
-            });
-          },
-          child: Text(
-            allSelected ? '取消' : '全选',
-            style: TextStyle(
-              fontSize: 13,
-              color: Colors.blue.shade700,
-              fontWeight: FontWeight.w500,
-            ),
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            '选择音乐源',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
           ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Wrap(
-            spacing: 8,
-            children: _sources.map((source) {
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 32,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: _sources.map((source) {
               final isSelected = _selectedSources.contains(source);
-              return ChoiceChip(
-                label: Text(source),
-                selected: isSelected,
-                onSelected: (selected) {
-                  setState(() {
-                    if (selected) {
-                      _selectedSources.add(source);
-                    } else {
-                      _selectedSources.remove(source);
-                    }
-                  });
-                },
-                selectedColor: Colors.blue.shade100,
-                backgroundColor: Colors.grey.shade200,
-                labelStyle: TextStyle(
-                  color:
-                      isSelected ? Colors.blue.shade900 : Colors.black87,
+              return Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(source),
+                  selected: isSelected,
+                  onSelected: (selected) {
+                    setState(() {
+                      if (selected) {
+                        _selectedSources.add(source);
+                      } else {
+                        _selectedSources.remove(source);
+                      }
+                    });
+                    _saveSelectedSources();
+                  },
+                  selectedColor: Colors.blue.shade100,
+                  backgroundColor: Colors.grey.shade200,
+                  labelStyle: TextStyle(
+                    color: isSelected
+                        ? Colors.blue.shade900
+                        : Colors.black87,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
               );
             }).toList(),
           ),
         ),
       ],
+    ),
     );
   }
 
@@ -131,7 +162,7 @@ class _MusicListPageState extends State<MusicListPage> {
             textInputAction: TextInputAction.search,
             onSubmitted: (value) => _handleSubmit(value.trim()),
             decoration: InputDecoration(
-              hintText: '关键词或歌单链接（QQ/网易云）',
+              hintText: '关键词或歌单链接',
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(30),
                 borderSide: BorderSide.none,
@@ -139,7 +170,7 @@ class _MusicListPageState extends State<MusicListPage> {
               filled: true,
               fillColor: Colors.grey.shade100,
               contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               suffixIcon: _controller.text.isNotEmpty || _isSearching
                   ? IconButton(
                       icon: const Icon(Icons.clear, size: 20),
@@ -150,7 +181,7 @@ class _MusicListPageState extends State<MusicListPage> {
             style: const TextStyle(fontSize: 15),
           ),
         ),
-        const SizedBox(width: 8),
+        const SizedBox(width: 6),
         ElevatedButton(
           onPressed: _isSearching
               ? null
@@ -163,8 +194,8 @@ class _MusicListPageState extends State<MusicListPage> {
               borderRadius: BorderRadius.circular(30),
             ),
             padding:
-                const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-            textStyle: const TextStyle(fontSize: 14),
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            textStyle: const TextStyle(fontSize: 13),
           ),
           child: Text(_isSearching ? '搜索中...' : '立即搜索'),
         ),
@@ -177,6 +208,60 @@ class _MusicListPageState extends State<MusicListPage> {
     _search(text);
   }
 
+  // ======================== Loading 弹框 ========================
+  void _showLoadingDialog(String message) {
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => PopScope(
+        canPop: false,
+        child: Center(
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: 48),
+            padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 32),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.15),
+                  blurRadius: 20,
+                  offset: const Offset(0, 4),
+                ),
+              ],
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: CircularProgressIndicator(strokeWidth: 3),
+                ),
+                const SizedBox(height: 20),
+                Text(
+                  message,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    color: Colors.black87,
+                    fontWeight: FontWeight.w500,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _dismissLoadingDialog() {
+    if (mounted) {
+      Navigator.of(context, rootNavigator: true).pop();
+    }
+  }
+
   // ======================== 搜索 ========================
   Future<void> _search(String keyword) async {
     setState(() {
@@ -184,6 +269,7 @@ class _MusicListPageState extends State<MusicListPage> {
       _errorMessage = null;
       _selectedIds.clear();
     });
+    _showLoadingDialog('正在搜索...');
 
     try {
       final response = await PythonBridge.search(keyword,
@@ -196,12 +282,15 @@ class _MusicListPageState extends State<MusicListPage> {
         _songs = allSongs;
         _isSearching = false;
       });
+      _dismissLoadingDialog();
     } on PythonBridgeException catch (e) {
+      _dismissLoadingDialog();
       setState(() {
         _isSearching = false;
         _errorMessage = _extractBrief(e.message);
       });
     } catch (e) {
+      _dismissLoadingDialog();
       setState(() {
         _isSearching = false;
         _errorMessage = e.toString();
@@ -231,14 +320,14 @@ class _MusicListPageState extends State<MusicListPage> {
 
   // ======================== 主体区域 ========================
   Widget _buildBody() {
-    if (_isSearching) {
-      return const Center(child: CircularProgressIndicator());
-    }
     if (_errorMessage != null) {
       return _buildErrorView();
     }
-    if (_songs.isEmpty) {
+    if (_songs.isEmpty && !_isSearching) {
       return _buildEmptyView();
+    }
+    if (_songs.isEmpty) {
+      return const SizedBox.shrink();
     }
     return ListView.separated(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -258,7 +347,7 @@ class _MusicListPageState extends State<MusicListPage> {
           Icon(Icons.music_note, size: 64, color: Colors.grey.shade300),
           const SizedBox(height: 12),
           Text(
-            '输入关键词搜索 QQ音乐 / 网易云音乐',
+            '输入关键词或歌单链接搜索',
             style: TextStyle(fontSize: 15, color: Colors.grey.shade500),
           ),
         ],
@@ -473,7 +562,7 @@ class _MusicListPageState extends State<MusicListPage> {
     }
 
     if (children.isEmpty) return const SizedBox.shrink();
-    return Row(children: children);
+    return Wrap(spacing: 2, runSpacing: 2, children: children);
   }
 
   // ======================== 底部批量操作栏 ========================
@@ -558,14 +647,10 @@ class _MusicListPageState extends State<MusicListPage> {
 
   // ======================== 下载逻辑 ========================
   Future<void> _downloadSong(SongInfo song) async {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('开始下载: ${song.displayTitle}'),
-        duration: const Duration(seconds: 2),
-      ),
-    );
+    _showLoadingDialog('正在下载...');
     try {
       final result = await PythonBridge.download(song);
+      _dismissLoadingDialog();
       if (!mounted) return;
       if (result.isOk) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -583,6 +668,7 @@ class _MusicListPageState extends State<MusicListPage> {
         );
       }
     } catch (e) {
+      _dismissLoadingDialog();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -597,19 +683,14 @@ class _MusicListPageState extends State<MusicListPage> {
     if (_selectedIds.isEmpty) return;
 
     setState(() => _isDownloading = true);
-
     final selectedSongs =
         _selectedIds.map((i) => _songs[i]).toList();
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('开始批量下载 ${selectedSongs.length} 首歌曲...'),
-        duration: const Duration(seconds: 2),
-      ),
-    );
+    _showLoadingDialog('正在下载 ${selectedSongs.length} 首...');
 
     try {
       final result = await PythonBridge.batchDownload(selectedSongs);
+      _dismissLoadingDialog();
       if (!mounted) return;
       setState(() => _isDownloading = false);
 
@@ -618,7 +699,7 @@ class _MusicListPageState extends State<MusicListPage> {
       if (failed.isEmpty) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('全部下载完成！成功 ${result.okCount}/${result.totalCount} 首'),
+            content: Text('下载完成！成功 ${result.okCount}/${result.totalCount} 首'),
             backgroundColor: Colors.green,
           ),
         );
@@ -633,6 +714,7 @@ class _MusicListPageState extends State<MusicListPage> {
         );
       }
     } catch (e) {
+      _dismissLoadingDialog();
       if (!mounted) return;
       setState(() => _isDownloading = false);
       ScaffoldMessenger.of(context).showSnackBar(
