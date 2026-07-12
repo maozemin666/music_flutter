@@ -20,7 +20,7 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  static const _prefsKey = 'selected_sources';
+  static const _prefsKeySources = 'selected_sources';
   static const _prefsKeySize = 'search_size';
   static const _prefsKeyDir = 'download_dir';
 
@@ -65,7 +65,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _save() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_prefsKey, _selectedSources.toList());
+    await prefs.setStringList(_prefsKeySources, _selectedSources.toList());
     await prefs.setInt(_prefsKeySize, _searchSize);
     await prefs.setString(_prefsKeyDir, _downloadDir);
   }

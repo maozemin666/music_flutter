@@ -423,11 +423,11 @@ def _do_search(keyword, source_names=None, search_size=10):
 def download(song_json):
     """下载单首歌曲。返回 JSON 字符串。
 
-    策略：
-      1. 如果搜索阶段已解析出有效 downloadUrl，直接 HTTP 下载（最快）。
-      2. 否则回退到第三方 API → 官方 API 重新解析。
+    策略：始终走 musicdl 标准解析+下载流程，确保：
+      - 下载链接通过第三方API重新获取（避免搜索阶段缓存的URL过期）
+      - 使用源客户端的 download() 方法（含完善的请求头、重试、验证）
 
-    song_json 必须包含 'sourceKey'（如 'QQMusicClient'）用于路由到正确源。
+    song_json 必须包含 'sourceKey'（如 'QQMusicClient'）和 'rawSearch'。
     仅初始化该歌曲对应的源客户端。
     """
     try:
@@ -436,12 +436,15 @@ def download(song_json):
         song_id = data.get("identifier", "")
         search_result = data.get("rawSearch", {})
         source_key = data.get("sourceKey", "QQMusicClient")
-        pre_resolved_url = data.get("downloadUrl", "")
-        pre_ext = data.get("ext", "")
 
         if not song_id:
             return json.dumps(
                 {"error": "Missing song identifier for download"},
+                ensure_ascii=False,
+            )
+        if not search_result:
+            return json.dumps(
+                {"error": "Missing rawSearch data for download"},
                 ensure_ascii=False,
             )
 
@@ -453,35 +456,9 @@ def download(song_json):
                 ensure_ascii=False,
             )
 
-        song_info = SongInfo(source=source_key)
         out_dir = _get_download_dir()
 
-        # 策略1: 使用搜索阶段已解析的直链
-        if pre_resolved_url and str(pre_resolved_url).startswith("http"):
-            song_name = data.get("songName", "unknown")
-            singers = data.get("singers", "")
-            ext = pre_ext or _extract_ext_from_url(pre_resolved_url) or "mp3"
-            save_name = sanitize_filename(f"{song_name} - {singers}.{ext}")
-            save_path = os.path.join(out_dir, save_name)
-            IOUtils.touchdir(out_dir)
-
-            try:
-                _do_http_download(pre_resolved_url, save_path, src_client)
-                return json.dumps(
-                    {"status": "ok", "savePath": save_path},
-                    ensure_ascii=False,
-                )
-            except Exception:
-                # 直链过期 → 回退到重新解析
-                pass
-
-        # 策略2: 重新解析下载链接（第三方 API 优先，官方 API 兜底）
-        if not search_result:
-            return json.dumps(
-                {"error": f"No download URL and no search data for song {song_id}"},
-                ensure_ascii=False,
-            )
-
+        # 重新解析下载链接（第三方 API 优先，官方 API 兜底）
         song_info = src_client._parsewiththirdpartapis(search_result=search_result)
         if not song_info or not song_info.with_valid_download_url:
             song_info = src_client._parsewithofficialapiv1(search_result=search_result)
@@ -504,38 +481,6 @@ def download(song_json):
             {"error": str(exc), "traceback": traceback.format_exc()},
             ensure_ascii=False,
         )
-
-
-def _do_http_download(url, save_path, src_client):
-    """Simple HTTP download with streaming, using the source client's session."""
-    headers = getattr(src_client, 'default_download_headers', {}) or {}
-    cookies = getattr(src_client, 'default_download_cookies', {}) or {}
-    session = getattr(src_client, 'session', None)
-
-    if session:
-        resp = session.get(url, headers=headers, cookies=cookies, stream=True, timeout=30)
-    else:
-        resp = requests.get(url, headers=headers, cookies=cookies, stream=True, timeout=30)
-    resp.raise_for_status()
-
-    with open(save_path, "wb") as fp:
-        for chunk in resp.iter_content(chunk_size=8192):
-            if chunk:
-                fp.write(chunk)
-
-
-def sanitize_filename(name):
-    """Sanitize a filename by removing/replacing invalid characters."""
-    invalid_chars = r'[<>:"/\\|?*]'
-    sanitized = re.sub(invalid_chars, '_', name)
-    # Trim trailing spaces and dots (Windows restriction)
-    sanitized = sanitized.rstrip('. ')
-    if not sanitized:
-        sanitized = "unknown"
-    # Limit length to avoid path-too-long issues
-    if len(sanitized) > 200:
-        sanitized = sanitized[:200]
-    return sanitized
 
 
 def parse_playlist(playlist_url):

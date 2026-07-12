@@ -424,6 +424,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
 
     // 普通模式：无复选框，点击弹出下载菜单，长按进入多选
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onTap: () => _showSongMenu(song),
       onLongPress: () {
         setState(() {
