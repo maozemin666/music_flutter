@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'music_model.dart';
 import 'python_bridge.dart';
+import 'settings_page.dart';
 
 class MusicListPage extends StatefulWidget {
   const MusicListPage({super.key});
@@ -11,7 +12,7 @@ class MusicListPage extends StatefulWidget {
   State<MusicListPage> createState() => _MusicListPageState();
 }
 
-class _MusicListPageState extends State<MusicListPage> {
+class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserver {
   static const TextStyle _metaTextStyle = TextStyle(
     fontSize: 12,
     color: Colors.grey,
@@ -35,7 +36,15 @@ class _MusicListPageState extends State<MusicListPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadPrefs();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _hideKeyboard();
+    }
   }
 
   Future<void> _loadPrefs() async {
@@ -59,18 +68,9 @@ class _MusicListPageState extends State<MusicListPage> {
     }
   }
 
-  Future<void> _saveSelectedSources() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_prefsKey, _selectedSources.toList());
-  }
-
-  Future<void> _saveSearchSize() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_prefsKeySize, _searchSize);
-  }
-
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();
   }
@@ -93,16 +93,17 @@ class _MusicListPageState extends State<MusicListPage> {
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.white,
         elevation: 0,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: _openSettings,
+            tooltip: '设置',
+          ),
+        ],
       ),
       body: Column(
         children: [
-          const SizedBox(height: 4),
-          // 音乐源选择卡片
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: _buildSourceSelector(),
-          ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           // 搜索栏
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -117,97 +118,24 @@ class _MusicListPageState extends State<MusicListPage> {
     );
   }
 
-  // ======================== 音乐源选择器 ========================
-  Widget _buildSourceSelector() {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: Colors.grey.shade50,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade200),
+  Future<void> _openSettings() async {
+    final result = await Navigator.of(context).push<Map<String, dynamic>>(
+      MaterialPageRoute(
+        builder: (_) => SettingsPage(
+          selectedSources: _selectedSources,
+          searchSize: _searchSize,
+        ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            '选择音乐源',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 32,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              children: _sources.map((source) {
-              final isSelected = _selectedSources.contains(source);
-              return Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  label: Text(source),
-                  selected: isSelected,
-                  onSelected: (selected) {
-                    setState(() {
-                      if (selected) {
-                        _selectedSources.add(source);
-                      } else {
-                        _selectedSources.remove(source);
-                      }
-                    });
-                    _saveSelectedSources();
-                  },
-                  selectedColor: Colors.blue.shade100,
-                  backgroundColor: Colors.grey.shade200,
-                  labelStyle: TextStyle(
-                    color: isSelected
-                        ? Colors.blue.shade900
-                        : Colors.black87,
-                  ),
-                  visualDensity: VisualDensity.compact,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
-              );
-            }).toList(),
-          ),
-        ),
-        const SizedBox(height: 8),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            const Text(
-              '单源显示数量',
-              style: TextStyle(fontSize: 13, color: Colors.grey),
-            ),
-            const SizedBox(width: 8),
-            DropdownButtonHideUnderline(
-              child: DropdownButton<int>(
-                value: _searchSize,
-                isDense: true,
-                style: const TextStyle(
-                  fontSize: 13,
-                  color: Colors.black87,
-                  fontWeight: FontWeight.w500,
-                ),
-                items: const [
-                  DropdownMenuItem(value: 5, child: Text('5 条')),
-                  DropdownMenuItem(value: 10, child: Text('10 条')),
-                  DropdownMenuItem(value: 15, child: Text('15 条')),
-                  DropdownMenuItem(value: 20, child: Text('20 条')),
-                  DropdownMenuItem(value: 20, child: Text('50 条')),
-                  DropdownMenuItem(value: 20, child: Text('100 条')),
-                ],
-                onChanged: (v) {
-                  if (v != null) {
-                    setState(() => _searchSize = v);
-                    _saveSearchSize();
-                  }
-                },
-              ),
-            ),
-          ],
-        ),
-      ],
-    ),
     );
+    _hideKeyboard();
+    if (result != null && mounted) {
+      setState(() {
+        _selectedSources
+          ..clear()
+          ..addAll(result['sources'] as Set<String>);
+        _searchSize = result['searchSize'] as int;
+      });
+    }
   }
 
   // ======================== 搜索框 ========================
@@ -323,6 +251,7 @@ class _MusicListPageState extends State<MusicListPage> {
 
   // ======================== 搜索 ========================
   Future<void> _search(String keyword) async {
+    _hideKeyboard();
     _showLoadingDialog('正在搜索...');
     await Future.delayed(const Duration(milliseconds: 50));
     setState(() {
@@ -344,19 +273,27 @@ class _MusicListPageState extends State<MusicListPage> {
         _isSearching = false;
       });
       _dismissLoadingDialog();
+      _hideKeyboard();
     } on PythonBridgeException catch (e) {
       _dismissLoadingDialog();
+      _hideKeyboard();
       setState(() {
         _isSearching = false;
         _errorMessage = _extractBrief(e.message);
       });
     } catch (e) {
       _dismissLoadingDialog();
+      _hideKeyboard();
       setState(() {
         _isSearching = false;
         _errorMessage = e.toString();
       });
     }
+  }
+
+  void _hideKeyboard() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    FocusScope.of(context).unfocus();
   }
 
   void _clearSearch() {
@@ -641,20 +578,20 @@ class _MusicListPageState extends State<MusicListPage> {
     }
     if (SongInfo.isValid(song.source)) {
       if (children.isNotEmpty) {
-        children.add(const Text(' · ', style: _metaTextStyle));
+        children.add(const Text(' ', style: _metaTextStyle));
       }
       children.add(
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
           decoration: BoxDecoration(
-            color: Colors.grey.shade200,
+            color: Colors.blue.shade50,
             borderRadius: BorderRadius.circular(3),
           ),
           child: Text(
             song.source!,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 9,
-              color: Colors.grey,
+              color: Colors.blue.shade700,
               fontWeight: FontWeight.w500,
             ),
           ),
