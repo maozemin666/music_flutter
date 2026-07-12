@@ -407,7 +407,7 @@ def _do_search(keyword, source_names=None, search_size=10):
             )
 
         results = client.search(keyword)
-        # 结果已按初始化源过滤，无需二次过滤
+
         serialized = {
             _SOURCE_NAME_MAP.get(src, src): [_song_to_dict(s) for s in songs]
             for src, songs in results.items()
@@ -423,12 +423,10 @@ def _do_search(keyword, source_names=None, search_size=10):
 def download(song_json):
     """下载单首歌曲。返回 JSON 字符串。
 
-    策略：始终走 musicdl 标准解析+下载流程，确保：
-      - 下载链接通过第三方API重新获取（避免搜索阶段缓存的URL过期）
-      - 使用源客户端的 download() 方法（含完善的请求头、重试、验证）
-
-    song_json 必须包含 'sourceKey'（如 'QQMusicClient'）和 'rawSearch'。
-    仅初始化该歌曲对应的源客户端。
+    策略（与 musicdl 原始逻辑对齐）：
+      1. 优先使用搜索阶段已解析的 downloadUrl（搜索时已调用第三方+官方API）
+      2. 若直链失效，重新解析 → 下载
+      3. 下载后魔数校验，剔除 HTML / JSON / 视频
     """
     try:
         _ensure_imports()
@@ -436,19 +434,14 @@ def download(song_json):
         song_id = data.get("identifier", "")
         search_result = data.get("rawSearch", {})
         source_key = data.get("sourceKey", "QQMusicClient")
+        pre_url = data.get("downloadUrl", "")
 
         if not song_id:
             return json.dumps(
                 {"error": "Missing song identifier for download"},
                 ensure_ascii=False,
             )
-        if not search_result:
-            return json.dumps(
-                {"error": "Missing rawSearch data for download"},
-                ensure_ascii=False,
-            )
 
-        # 按需初始化：只初始化这首歌对应的源
         src_client = _get_source_client(source_key)
         if src_client is None:
             return json.dumps(
@@ -457,8 +450,45 @@ def download(song_json):
             )
 
         out_dir = _get_download_dir()
+        song_info = None
 
-        # 重新解析下载链接（第三方 API 优先，官方 API 兜底）
+        # 策略1: 使用搜索阶段已解析的直链
+        if pre_url and str(pre_url).startswith("http"):
+            ext = data.get("ext", "") or "mp3"
+            song_info = SongInfo(
+                source=source_key,
+                download_url=pre_url,
+                ext=ext,
+                song_name=data.get("songName", "unknown"),
+                singers=data.get("singers", ""),
+                identifier=song_id,
+                work_dir=out_dir,
+                raw_data={"search": search_result, "download": {}, "lyric": {}},
+            )
+            song_info.download_url_status = {"ok": True}
+            IOUtils.touchdir(out_dir)
+            try:
+                src_client.download([song_info])
+                save_path = getattr(song_info, "save_path", "")
+                if save_path and os.path.exists(save_path) and _is_audio_file(save_path):
+                    return json.dumps(
+                        {"status": "ok", "savePath": save_path},
+                        ensure_ascii=False,
+                    )
+                # 下载成功但内容非音频 → 删掉重试
+                if save_path and os.path.exists(save_path):
+                    os.remove(save_path)
+            except Exception:
+                pass
+            song_info = None  # 直链失败，走策略2
+
+        # 策略2: 重新解析 + 下载
+        if not search_result:
+            return json.dumps(
+                {"error": f"No download URL and no search data for song {song_id}"},
+                ensure_ascii=False,
+            )
+
         song_info = src_client._parsewiththirdpartapis(search_result=search_result)
         if not song_info or not song_info.with_valid_download_url:
             song_info = src_client._parsewithofficialapiv1(search_result=search_result)
@@ -472,8 +502,19 @@ def download(song_json):
         song_info.work_dir = out_dir
         IOUtils.touchdir(song_info.work_dir)
         src_client.download([song_info])
+        save_path = getattr(song_info, "save_path", "")
+
+        # 魔数校验
+        if save_path and os.path.exists(save_path):
+            if not _is_audio_file(save_path):
+                os.remove(save_path)
+                return json.dumps(
+                    {"error": "Downloaded content is not valid audio"},
+                    ensure_ascii=False,
+                )
+
         return json.dumps(
-            {"status": "ok", "savePath": getattr(song_info, "save_path", "")},
+            {"status": "ok", "savePath": save_path},
             ensure_ascii=False,
         )
     except Exception as exc:
@@ -481,6 +522,58 @@ def download(song_json):
             {"error": str(exc), "traceback": traceback.format_exc()},
             ensure_ascii=False,
         )
+
+
+def _is_audio_file(filepath):
+    """检测文件是否为真实音频（魔数 + 大小 双重校验）。
+
+    防止 AudioLinkTester 将 HTML / JSON / 视频 误判为音频文件。
+    """
+    if not os.path.exists(filepath):
+        return False
+    try:
+        file_size = os.path.getsize(filepath)
+        # 大小检查：超过 60MB 大概率不是音频
+        if file_size > 60 * 1024 * 1024:
+            return False
+
+        with open(filepath, 'rb') as f:
+            header = f.read(16)
+        if not header or len(header) < 4:
+            return True  # 太小无法判断，保守放行
+
+        # 常见音频魔数
+        if header[:3] == b'ID3':        return True  # MP3
+        if header[:2] in (b'\xff\xfb', b'\xff\xf3', b'\xff\xfa', b'\xff\xf2'):
+            return True  # MP3
+        if header[:4] == b'fLaC':       return True  # FLAC
+        if header[:4] == b'RIFF':       return True  # WAV
+        if header[:4] == b'OggS':       return True  # OGG
+
+        # MP4/M4A: 检查 ftyp box，区分音频和视频
+        if header[4:8] == b'ftyp':
+            brand = header[8:12]
+            # 音频品牌: M4A / mp42 / isom / 3gp 等
+            audio_brands = (b'M4A ', b'M4A\x00', b'mp42', b'isom', b'3gp')
+            if brand in audio_brands:
+                return True
+            # 视频品牌 (avc1/mp41等) → 拒绝
+            return False
+
+        # === 拒绝明确非音频内容 ===
+        # HTML
+        if header[:4].lower() in (b'<htm', b'<!do'):
+            return False
+        # JSON
+        if header[0:1] in (b'{', b'['):
+            return False
+        # 纯文本（全部可打印 ASCII + 换行）
+        if all(32 <= b <= 126 or b in (10, 13) for b in header[:8]):
+            return False
+
+        return True  # 无明确标识，保守放行
+    except Exception:
+        return True
 
 
 def parse_playlist(playlist_url):

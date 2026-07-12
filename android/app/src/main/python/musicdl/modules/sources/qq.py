@@ -341,48 +341,34 @@ class QQMusicClient(BaseMusicClient):
         return song_info
     '''_search'''
     @usesearchheaderscookies
-    def _search(self, keyword: str = "", search_url: dict = {}, request_overrides: dict = None, song_infos: list = [], progress: Progress = None):
+    def _search(self, keyword: str = '', search_url: dict = {}, request_overrides: dict = None, song_infos: list = [], progress: Progress = None):
         # init
-        request_overrides = request_overrides or {}
-        search_meta = copy.deepcopy(search_url); search_url, page_no = search_meta.pop("url"), search_meta.pop("page_no")
+        request_overrides, lossless_quality_is_sufficient = request_overrides or {}, False if self.default_cookies or request_overrides.get('cookies') else True
+        search_meta, search_result_idx = copy.deepcopy(search_url), -1; search_url, page_no = search_meta.pop('url'), search_meta.pop('page_no')
+        task_id = progress.add_task(f"{self.source}._search >>> Start to process the 0th search result on page {page_no}", total=None, completed=0)
         # successful
         try:
             # --search results
             (resp := self.post(search_url, **search_meta, **request_overrides)).raise_for_status()
-            resp_data = resp2json(resp)
-            items = resp_data.get("music.search.SearchCgiService.DoSearchForQQMusicMobile", {}).get("data", {}).get("body", {}).get("item_song", [])
-            task_id = progress.add_task(f"{self.source}._search >>> Start to process the 0th search result on page {page_no}", total=None, completed=0)
-            for search_result_idx, search_result in enumerate(items):
+            for search_result_idx, search_result in enumerate(resp2json(resp)['music.search.SearchCgiService.DoSearchForQQMusicMobile']['data']['body']['item_song']):
                 # --update progress
-                progress.update(task_id, description=f"{self.source}._search >>> Start to process the {search_result_idx+1}th search result on page {page_no}", completed=search_result_idx+1, total=search_result_idx+1)
-                # --build basic song info from search result directly (no extra API calls)
-                singers = ", ".join([s.get("name", "") for s in (search_result.get("singer", []) or []) if isinstance(s, dict)])
-                song_info = SongInfo(
-                    source=self.source,
-                    raw_data={"search": search_result, "download": {}, "lyric": {}},
-                    song_name=legalizestring(search_result.get("title") or search_result.get("songname") or ""),
-                    singers=legalizestring(singers),
-                    album=legalizestring(safeextractfromdict(search_result, ["album", "title"], None) or search_result.get("albumname", "")),
-                    ext="mp3",
-                    file_size="",
-                    file_size_bytes=0,
-                    identifier=str(search_result.get("mid") or search_result.get("songmid", "")),
-                    duration_s=int(float(search_result.get("interval", 0) or 0)),
-                    duration=SongInfoUtils.seconds2hms(int(float(search_result.get("interval", 0) or 0))),
-                    bitrate=0,
-                    cover_url=f"https://y.gtimg.cn/music/photo_new/T002R300x300M000{safeextractfromdict(search_result, ['album', 'mid'], '') or search_result.get('albummid', '')}.jpg",
-                    download_url="",
-                    download_url_status={"ok": True},
-                )
-                song_infos.append(song_info)
+                progress.update(task_id, description=f'{self.source}._search >>> Start to process the {search_result_idx+1}th search result on page {page_no}', completed=search_result_idx+1, total=search_result_idx+1)
+                # --init song info
+                song_info = SongInfo(source=self.source, raw_data={'search': search_result, 'download': {}, 'lyric': {}})
+                # --parse with third part apis
+                song_info_flac = self._parsewiththirdpartapis(search_result=search_result, request_overrides=request_overrides)
+                # --parse with official apis
+                with suppress(Exception): song_info = self._parsewithofficialapiv1(search_result=search_result, song_info_flac=song_info_flac, lossless_quality_is_sufficient=lossless_quality_is_sufficient, request_overrides=request_overrides)
+                # --append to song_infos
+                if (song_info := song_info if song_info.with_valid_download_url else song_info_flac).with_valid_download_url: song_infos.append(song_info)
                 # --judgement for search_size
                 if self.strict_limit_search_size_per_page and len(song_infos) >= self.search_size_per_page: break
             # --update progress
-            progress.update(task_id, description=f"{self.source}._search >>> {search_url} (Success)")
+            progress.update(task_id, description=f'{self.source}._search >>> {search_result_idx+1} search results processed on page {page_no}')
         # failure
         except Exception as err:
-            progress.update(task_id, description=f"{self.source}._search >>> {search_url} (Error: {err})")
-            self.logger_handle.error(f"{self.source}._search >>> {search_url} (Error: {err})", disable_print=self.disable_print)
+            progress.update(task_id, description=f'{self.source}._search >>> {keyword} on page {page_no} (Error: {err})')
+            self.logger_handle.error(f'{self.source}._search >>> {keyword} on page {page_no} (Error: {err})', disable_print=self.disable_print)
         # return
         return song_infos
     '''parseplaylist'''

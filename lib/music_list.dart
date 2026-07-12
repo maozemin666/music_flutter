@@ -498,7 +498,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
             ListTile(
               leading: const Icon(Icons.info_outline),
               title: Text('歌手: ${song.singers}'),
-              subtitle: song.album != null ? Text('专辑: ${song.album}') : null,
+              subtitle: Text('专辑: ${SongInfo.isValid(song.album) ? song.album! : '未知'}'),
             ),
           ],
         ),

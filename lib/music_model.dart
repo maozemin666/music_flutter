@@ -59,28 +59,31 @@ class SongInfo {
   }
 
   Map<String, dynamic> toJson() => {
-        'source': source,
-        'sourceKey': sourceKey,
-        'songName': songName,
-        'singers': singers,
-        'album': album,
-        'duration': duration,
-        'durationS': durationS,
-        'ext': ext,
-        'fileSize': fileSize,
-        'fileSizeBytes': fileSizeBytes,
-        'coverUrl': coverUrl,
-        'downloadUrl': downloadUrl,
-        'bitrate': bitrate,
-        'identifier': identifier,
-        'rawSearch': rawSearch,
-      };
+    'source': source,
+    'sourceKey': sourceKey,
+    'songName': songName,
+    'singers': singers,
+    'album': album,
+    'duration': duration,
+    'durationS': durationS,
+    'ext': ext,
+    'fileSize': fileSize,
+    'fileSizeBytes': fileSizeBytes,
+    'coverUrl': coverUrl,
+    'downloadUrl': downloadUrl,
+    'bitrate': bitrate,
+    'identifier': identifier,
+    'rawSearch': rawSearch,
+  };
 
   /// 格式化后的标题行，如 "歌名 - 歌手"
   String get displayTitle => '$songName - $singers';
 
   /// 判断某个字符串字段是否有效（非null、非空、非"NULL"）
   static bool isValid(String? value) {
-    return value != null && value.isNotEmpty && value != 'NULL';
+    return value != null &&
+        value.isNotEmpty &&
+        value != 'NULL' &&
+        value != 'null';
   }
 }
