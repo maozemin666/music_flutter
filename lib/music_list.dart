@@ -19,6 +19,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
   );
   static const _prefsKey = 'selected_sources';
   static const _prefsKeySize = 'search_size';
+  static const _prefsKeyQuality = 'audio_quality';
 
   final _controller = TextEditingController();
   List<SongInfo> _songs = [];
@@ -31,6 +32,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
   final _sources = ['QQ音乐', '网易云音乐'];
   final Set<String> _selectedSources = {};
   int _searchSize = 10;
+  String _audioQuality = 'lowest';
   bool _prefsLoaded = false;
 
   @override
@@ -62,6 +64,10 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
         }
         if (savedSize != null && savedSize >= 5 && savedSize <= 50) {
           _searchSize = savedSize;
+        }
+        final savedQuality = prefs.getString(_prefsKeyQuality);
+        if (savedQuality != null && savedQuality.isNotEmpty) {
+          _audioQuality = savedQuality;
         }
         _prefsLoaded = true;
       });
@@ -124,6 +130,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
         builder: (_) => SettingsPage(
           selectedSources: _selectedSources,
           searchSize: _searchSize,
+          audioQuality: _audioQuality,
         ),
       ),
     );
@@ -134,6 +141,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
           ..clear()
           ..addAll(result['sources'] as Set<String>);
         _searchSize = result['searchSize'] as int;
+        _audioQuality = result['audioQuality'] as String;
       });
     }
   }
@@ -263,7 +271,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
 
     try {
       final response = await PythonBridge.search(keyword,
-          sources: _selectedSources.toList(), searchSize: _searchSize);
+          sources: _selectedSources.toList(), searchSize: _searchSize, quality: _audioQuality);
       final allSongs = <SongInfo>[];
       for (final entry in response.entries) {
         allSongs.addAll(entry.value);
@@ -700,7 +708,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
     _showLoadingDialog('正在下载...');
     await Future.delayed(const Duration(milliseconds: 50));
     try {
-      final result = await PythonBridge.download(song);
+      final result = await PythonBridge.download(song, quality: _audioQuality);
       _dismissLoadingDialog();
       if (!mounted) return;
       if (result.isOk) {
@@ -741,7 +749,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
     setState(() => _isDownloading = true);
 
     try {
-      final result = await PythonBridge.batchDownload(selectedSongs);
+      final result = await PythonBridge.batchDownload(selectedSongs, quality: _audioQuality);
       _dismissLoadingDialog();
       if (!mounted) return;
       setState(() => _isDownloading = false);

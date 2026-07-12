@@ -74,11 +74,12 @@ class PythonBridge {
   /// 返回 [SearchResponse]，key 为音乐源，value 为歌曲列表.
   /// 失败时抛出 [PythonBridgeException].
   static Future<SearchResponse> search(String keyword,
-      {List<String>? sources, int searchSize = 10}) async {
+      {List<String>? sources, int searchSize = 10, String quality = 'standard'}) async {
     try {
       final args = <String, dynamic>{
         'keyword': keyword,
         'searchSize': searchSize,
+        'quality': quality,
       };
       if (sources != null && sources.isNotEmpty) {
         args['sources'] = sources;
@@ -113,12 +114,15 @@ class PythonBridge {
   /// 下载单首歌曲.
   ///
   /// [song] 为 [SongInfo] 实例.
+  /// [quality] 音质偏好，默认 'lowest'.
   /// 返回 [DownloadResult].
-  static Future<DownloadResult> download(SongInfo song) async {
+  static Future<DownloadResult> download(SongInfo song,
+      {String quality = 'lowest'}) async {
     try {
       final songJson = json.encode(song.toJson());
       final jsonStr = await _channel.invokeMethod<String>('download', {
         'songJson': songJson,
+        'quality': quality,
       });
       if (jsonStr == null || jsonStr.isEmpty) {
         throw PythonBridgeException('Empty response from download');
@@ -177,15 +181,18 @@ class PythonBridge {
   /// 批量下载歌曲.
   ///
   /// [songs] 为 [SongInfo] 列表.
+  /// [quality] 音质偏好，默认 'lowest'.
   /// 返回 [BatchDownloadResult].
   static Future<BatchDownloadResult> batchDownload(
-      List<SongInfo> songs) async {
+      List<SongInfo> songs,
+      {String quality = 'lowest'}) async {
     try {
       final songsJson =
           json.encode(songs.map((s) => s.toJson()).toList());
       final jsonStr =
           await _channel.invokeMethod<String>('batchDownload', {
         'songsJson': songsJson,
+        'quality': quality,
       });
       if (jsonStr == null || jsonStr.isEmpty) {
         throw PythonBridgeException('Empty response from batch download');

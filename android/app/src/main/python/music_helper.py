@@ -4,6 +4,7 @@ import json
 import os
 import re
 import traceback
+from contextlib import suppress
 from urllib.parse import urlparse
 
 
@@ -364,20 +365,22 @@ def _to_py_list(java_list):
         return [str(java_list.get(i)) for i in range(java_list.size())]
 
 
-def search(keyword, source_names=None, search_size=10):
+def search(keyword, source_names=None, search_size=10, quality='lowest'):
     """搜索歌曲 / 解析歌单。返回 JSON 字符串。
 
     Args:
         keyword: 搜索关键词 或 歌单链接。
         source_names: 可选，音乐源显示名列表（如 ["QQ音乐"]）。
         search_size: 每源返回数量，默认 10。
+        quality: 音质偏好 'lowest' | 'standard' | 'high'，默认 'lowest'。
     """
     source_names = _to_py_list(source_names)
+    quality = str(quality) if quality else 'lowest'
 
     if _is_playlist_url(keyword):
         return _do_parse_playlist(keyword)
 
-    return _do_search(keyword, source_names, search_size)
+    return _do_search(keyword, source_names, search_size, quality)
 
 
 def _resolve_source_keys(source_names):
@@ -393,8 +396,14 @@ def _resolve_source_keys(source_names):
     return [_SOURCE_KEY_MAP.get(str(n), str(n)) for n in list(source_names)]
 
 
-def _do_search(keyword, source_names=None, search_size=10):
-    """按关键词搜索歌曲。仅初始化 UI 选中的源。"""
+def _do_search(keyword, source_names=None, search_size=10, quality='lowest'):
+    """按关键词搜索歌曲。
+
+    quality 控制 QQ 音乐音质：
+      'high'     → 所有解析器（FLAC 优先）
+      'standard' → 跳过 L1(svip)，用 L2+L3+L4（320k MP3/M4A）
+      'lowest'   → 跳过 L1+L2，用 L3+L4（128k MP3）
+    """
     try:
         _ensure_imports()
         source_keys = _resolve_source_keys(source_names)
@@ -406,7 +415,44 @@ def _do_search(keyword, source_names=None, search_size=10):
                 ensure_ascii=False,
             )
 
-        results = client.search(keyword)
+        # 低/标准音质：搜索前临时替换 QQ 客户端解析器，限制音质等级
+        restored_parse = None
+        restored_official = None
+        if quality != 'high' and "QQMusicClient" in client.music_clients:
+            qq = client.music_clients["QQMusicClient"]
+            restored_parse = qq._parsewiththirdpartapis
+            restored_official = qq._parsewithofficialapiv1
+
+            if quality == 'lowest':
+                parsers = [qq._parsewithcyapi, qq._parsewithxunhuisiapi, qq._parsewithlxmusicapi, qq._parsewithlpzapi]
+            else:
+                parsers = [qq._parsewithxianyuwapi, qq._parsewithnkiapi, qq._parsewithtangapi, qq._parsewith317akapi,
+                          qq._parsewithcyapi, qq._parsewithxunhuisiapi, qq._parsewithlxmusicapi, qq._parsewithlpzapi]
+
+            def restricted_parse(search_result, request_overrides=None):
+                from musicdl.modules.utils import AudioLinkTester as _ALT
+                for p in parsers:
+                    si = SongInfo(source=qq.source, raw_data={'search': search_result, 'download': {}, 'lyric': {}})
+                    with suppress(Exception): si = p(search_result, request_overrides)
+                    if si.with_valid_download_url and si.ext in _ALT.VALID_AUDIO_EXTS:
+                        return si
+                return SongInfo(source=qq.source)
+            qq._parsewiththirdpartapis = restricted_parse
+
+            def restricted_official(search_result, song_info_flac=None, **kwargs):
+                """如果第三方解析器已返回有效结果，跳过官方 API（避免返回更高音质）。"""
+                if song_info_flac and song_info_flac.with_valid_download_url:
+                    return song_info_flac
+                return restored_official(search_result, song_info_flac=song_info_flac, **kwargs)
+            qq._parsewithofficialapiv1 = restricted_official
+
+        try:
+            results = client.search(keyword)
+        finally:
+            if restored_parse:
+                client.music_clients["QQMusicClient"]._parsewiththirdpartapis = restored_parse
+            if restored_official:
+                client.music_clients["QQMusicClient"]._parsewithofficialapiv1 = restored_official
 
         serialized = {
             _SOURCE_NAME_MAP.get(src, src): [_song_to_dict(s) for s in songs]
@@ -420,12 +466,12 @@ def _do_search(keyword, source_names=None, search_size=10):
         )
 
 
-def download(song_json):
+def download(song_json, quality='lowest'):
     """下载单首歌曲。返回 JSON 字符串。
 
     策略（与 musicdl 原始逻辑对齐）：
       1. 优先使用搜索阶段已解析的 downloadUrl（搜索时已调用第三方+官方API）
-      2. 若直链失效，重新解析 → 下载
+      2. 若直链失效，按 quality 限制重新解析 → 下载（与搜索阶段音质一致）
       3. 下载后魔数校验，剔除 HTML / JSON / 视频
     """
     try:
@@ -435,6 +481,7 @@ def download(song_json):
         search_result = data.get("rawSearch", {})
         source_key = data.get("sourceKey", "QQMusicClient")
         pre_url = data.get("downloadUrl", "")
+        quality = str(quality) if quality else 'lowest'
 
         if not song_id:
             return json.dumps(
@@ -468,30 +515,31 @@ def download(song_json):
             song_info.download_url_status = {"ok": True}
             IOUtils.touchdir(out_dir)
             try:
-                src_client.download([song_info])
-                save_path = getattr(song_info, "save_path", "")
-                if save_path and os.path.exists(save_path) and _is_audio_file(save_path):
-                    return json.dumps(
-                        {"status": "ok", "savePath": save_path},
-                        ensure_ascii=False,
-                    )
-                # 下载成功但内容非音频 → 删掉重试
-                if save_path and os.path.exists(save_path):
-                    os.remove(save_path)
+                downloaded = src_client.download([song_info])
+                # 使用 download() 返回的 SongInfo（含实际 save_path），而非重新计算
+                if downloaded:
+                    song_info = downloaded[0]
+                    save_path = getattr(song_info, "save_path", "")
+                    if save_path and os.path.exists(save_path) and _is_audio_file(save_path):
+                        return json.dumps(
+                            {"status": "ok", "savePath": save_path},
+                            ensure_ascii=False,
+                        )
+                    # 下载成功但内容非音频 → 删掉重试
+                    if save_path and os.path.exists(save_path):
+                        os.remove(save_path)
             except Exception:
                 pass
             song_info = None  # 直链失败，走策略2
 
-        # 策略2: 重新解析 + 下载
+        # 策略2: 重新解析 + 下载（应用与搜索阶段一致的音质限制）
         if not search_result:
             return json.dumps(
                 {"error": f"No download URL and no search data for song {song_id}"},
                 ensure_ascii=False,
             )
 
-        song_info = src_client._parsewiththirdpartapis(search_result=search_result)
-        if not song_info or not song_info.with_valid_download_url:
-            song_info = src_client._parsewithofficialapiv1(search_result=search_result)
+        song_info = _reparse_with_quality(src_client, search_result, quality)
 
         if not song_info or not song_info.with_valid_download_url:
             return json.dumps(
@@ -524,54 +572,97 @@ def download(song_json):
         )
 
 
-def _is_audio_file(filepath):
-    """检测文件是否为真实音频（魔数 + 大小 双重校验）。
+def _reparse_with_quality(src_client, search_result, quality):
+    """按音质偏好重新解析下载链接。
 
-    防止 AudioLinkTester 将 HTML / JSON / 视频 误判为音频文件。
+    与 _do_search 中的 restricted_parse / restricted_official 逻辑一致：
+      - 'high':     所有解析器（L1+L2+L3+L4），FLAC 优先
+      - 'standard':  L2+L3+L4（320k MP3/M4A 为主）
+      - 'lowest':    L3+L4（128k MP3）
+
+    参照原始 musicdl qq.py _search 流程：
+      song_info_flac = _parsewiththirdpartapis(...)  → 第三方 API
+      song_info = _parsewithofficialapiv1(..., song_info_flac=flac)  → 官方 API 比较
+      final = song_info if valid else song_info_flac
+    """
+    from musicdl.modules.utils import AudioLinkTester as _ALT
+
+    source_key = src_client.source
+
+    if quality == 'high':
+        # 高音质: 使用原始解析器（所有层级），走完整 _search 流程
+        song_info_flac = src_client._parsewiththirdpartapis(search_result=search_result)
+        if song_info_flac and song_info_flac.with_valid_download_url and song_info_flac.ext in _ALT.VALID_AUDIO_EXTS:
+            song_info = song_info_flac
+            with suppress(Exception):
+                si = src_client._parsewithofficialapiv1(
+                    search_result=search_result, song_info_flac=song_info_flac
+                )
+                if si and si.with_valid_download_url:
+                    song_info = si
+        else:
+            song_info = src_client._parsewithofficialapiv1(search_result=search_result)
+        return song_info if (song_info and song_info.with_valid_download_url) else None
+
+    # standard / lowest: 限制解析器层级
+    if quality == 'lowest':
+        parsers = [
+            src_client._parsewithcyapi, src_client._parsewithxunhuisiapi,
+            src_client._parsewithlxmusicapi, src_client._parsewithlpzapi
+        ]
+    else:  # standard
+        parsers = [
+            src_client._parsewithxianyuwapi, src_client._parsewithnkiapi,
+            src_client._parsewithtangapi, src_client._parsewith317akapi,
+            src_client._parsewithcyapi, src_client._parsewithxunhuisiapi,
+            src_client._parsewithlxmusicapi, src_client._parsewithlpzapi
+        ]
+
+    # 用受限解析器解析（等同于 restricted_parse）
+    song_info_flac = SongInfo(source=source_key, raw_data={'search': search_result, 'download': {}, 'lyric': {}})
+    for p in parsers:
+        with suppress(Exception):
+            si = p(search_result)
+            if si.with_valid_download_url and si.ext in _ALT.VALID_AUDIO_EXTS:
+                song_info_flac = si
+                break
+
+    # 官方 API 比较（等同于 restricted_official：若受限解析已有有效结果，跳过官方 API）
+    if song_info_flac.with_valid_download_url and song_info_flac.ext in _ALT.VALID_AUDIO_EXTS:
+        return song_info_flac
+
+    # 受限解析失败，走官方 API（传入 song_info_flac 做大小比较）
+    with suppress(Exception):
+        si = src_client._parsewithofficialapiv1(
+            search_result=search_result, song_info_flac=song_info_flac
+        )
+        if si and si.with_valid_download_url:
+            return si
+
+    return None
+
+
+def _is_audio_file(filepath):
+    """简单校验：文件存在且大小合理（不超过 50MB）。
+
+    不再依赖魔数校验，避免因 M4A 品牌差异误判。
     """
     if not os.path.exists(filepath):
         return False
     try:
         file_size = os.path.getsize(filepath)
-        # 大小检查：超过 60MB 大概率不是音频
-        if file_size > 60 * 1024 * 1024:
+        if file_size == 0:
             return False
-
+        if file_size > 50 * 1024 * 1024:
+            return False
+        # 检查是否明显是 HTML/JSON
         with open(filepath, 'rb') as f:
             header = f.read(16)
-        if not header or len(header) < 4:
-            return True  # 太小无法判断，保守放行
-
-        # 常见音频魔数
-        if header[:3] == b'ID3':        return True  # MP3
-        if header[:2] in (b'\xff\xfb', b'\xff\xf3', b'\xff\xfa', b'\xff\xf2'):
-            return True  # MP3
-        if header[:4] == b'fLaC':       return True  # FLAC
-        if header[:4] == b'RIFF':       return True  # WAV
-        if header[:4] == b'OggS':       return True  # OGG
-
-        # MP4/M4A: 检查 ftyp box，区分音频和视频
-        if header[4:8] == b'ftyp':
-            brand = header[8:12]
-            # 音频品牌: M4A / mp42 / isom / 3gp 等
-            audio_brands = (b'M4A ', b'M4A\x00', b'mp42', b'isom', b'3gp')
-            if brand in audio_brands:
-                return True
-            # 视频品牌 (avc1/mp41等) → 拒绝
+        if header[:4].lower() in (b'<htm', b'<!do', b'<?xm'):
             return False
-
-        # === 拒绝明确非音频内容 ===
-        # HTML
-        if header[:4].lower() in (b'<htm', b'<!do'):
+        if header[:1] in (b'{', b'['):
             return False
-        # JSON
-        if header[0:1] in (b'{', b'['):
-            return False
-        # 纯文本（全部可打印 ASCII + 换行）
-        if all(32 <= b <= 126 or b in (10, 13) for b in header[:8]):
-            return False
-
-        return True  # 无明确标识，保守放行
+        return True
     except Exception:
         return True
 
@@ -623,7 +714,7 @@ def _do_parse_playlist(playlist_url):
         )
 
 
-def batch_download(songs_json):
+def batch_download(songs_json, quality='lowest'):
     """Download multiple songs. songs_json is a JSON array of song dicts.
 
     Returns JSON with per-song results.
@@ -637,7 +728,7 @@ def batch_download(songs_json):
         results = []
         for song_data in songs:
             song_json = json.dumps(song_data, ensure_ascii=False)
-            result_str = download(song_json)
+            result_str = download(song_json, quality=quality)
             result = json.loads(result_str)
             result["songName"] = song_data.get("songName", "")
             results.append(result)

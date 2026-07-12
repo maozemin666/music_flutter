@@ -8,11 +8,13 @@ import 'python_bridge.dart';
 class SettingsPage extends StatefulWidget {
   final Set<String> selectedSources;
   final int searchSize;
+  final String audioQuality;
 
   const SettingsPage({
     super.key,
     required this.selectedSources,
     required this.searchSize,
+    required this.audioQuality,
   });
 
   @override
@@ -23,11 +25,13 @@ class _SettingsPageState extends State<SettingsPage> {
   static const _prefsKeySources = 'selected_sources';
   static const _prefsKeySize = 'search_size';
   static const _prefsKeyDir = 'download_dir';
+  static const _prefsKeyQuality = 'audio_quality';
 
   static const _allSources = ['QQ音乐', '网易云音乐'];
 
   late Set<String> _selectedSources;
   late int _searchSize;
+  String _audioQuality = 'standard';
   String _downloadDir = '';
   final _dirController = TextEditingController();
   bool _loadingDir = true;
@@ -37,6 +41,7 @@ class _SettingsPageState extends State<SettingsPage> {
     super.initState();
     _selectedSources = Set.from(widget.selectedSources);
     _searchSize = widget.searchSize;
+    _audioQuality = widget.audioQuality;
     _loadDownloadDir();
   }
 
@@ -68,6 +73,7 @@ class _SettingsPageState extends State<SettingsPage> {
     await prefs.setStringList(_prefsKeySources, _selectedSources.toList());
     await prefs.setInt(_prefsKeySize, _searchSize);
     await prefs.setString(_prefsKeyDir, _downloadDir);
+    await prefs.setString(_prefsKeyQuality, _audioQuality);
   }
 
   Future<void> _changeDownloadDir() async {
@@ -179,6 +185,36 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
           ),
           const SizedBox(height: 24),
+          // 音质偏好
+          _buildSection(
+            title: '音质偏好',
+            child: Row(
+              children: [
+                const Text('下载音质', style: TextStyle(fontSize: 15)),
+                const Spacer(),
+                DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: _audioQuality,
+                    isDense: true,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      color: Colors.black87,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    items: const [
+                      DropdownMenuItem(value: 'lowest', child: Text('低音质')),
+                      DropdownMenuItem(value: 'standard', child: Text('标准音质')),
+                      DropdownMenuItem(value: 'high', child: Text('高音质')),
+                    ],
+                    onChanged: (v) {
+                      if (v != null) setState(() => _audioQuality = v);
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
           // 搜索数量
           _buildSection(
             title: '搜索数量',
@@ -272,6 +308,7 @@ class _SettingsPageState extends State<SettingsPage> {
               Navigator.of(context).pop({
                 'sources': _selectedSources,
                 'searchSize': _searchSize,
+                'audioQuality': _audioQuality,
               });
             },
             style: ElevatedButton.styleFrom(

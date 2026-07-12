@@ -39,7 +39,8 @@ class MainActivity : FlutterActivity() {
                     }
                     val sources: List<String>? = call.argument<List<String>>("sources")
                     val searchSize: Int = call.argument<Int>("searchSize") ?: 10
-                    searchSongs(keyword, sources, searchSize, result)
+                    val quality: String = call.argument<String>("quality") ?: "lowest"
+                    searchSongs(keyword, sources, searchSize, quality, result)
                 }
 
                 "download" -> {
@@ -48,7 +49,8 @@ class MainActivity : FlutterActivity() {
                         result.error("INVALID_ARGS", "songJson is required", null)
                         return@setMethodCallHandler
                     }
-                    downloadSong(songJson, result)
+                    val quality: String = call.argument<String>("quality") ?: "lowest"
+                    downloadSong(songJson, quality, result)
                 }
 
                 "getVersion" -> {
@@ -70,7 +72,8 @@ class MainActivity : FlutterActivity() {
                         result.error("INVALID_ARGS", "songsJson is required", null)
                         return@setMethodCallHandler
                     }
-                    batchDownload(songsJson, result)
+                    val quality: String = call.argument<String>("quality") ?: "lowest"
+                    batchDownload(songsJson, quality, result)
                 }
 
                 "setDownloadDir" -> {
@@ -121,24 +124,24 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun searchSongs(keyword: String, sources: List<String>?, searchSize: Int, result: MethodChannel.Result) {
+    private fun searchSongs(keyword: String, sources: List<String>?, searchSize: Int, quality: String, result: MethodChannel.Result) {
         runOnBg({
             val py = Python.getInstance()
             val module = py.getModule("music_helper")
             val jsonResult = if (sources != null && sources.isNotEmpty()) {
-                module.callAttr("search", keyword, sources, searchSize)
+                module.callAttr("search", keyword, sources, searchSize, quality)
             } else {
-                module.callAttr("search", keyword, null, searchSize)
+                module.callAttr("search", keyword, null, searchSize, quality)
             }
             jsonResult.toString()
         }, result)
     }
 
-    private fun downloadSong(songJson: String, result: MethodChannel.Result) {
+    private fun downloadSong(songJson: String, quality: String, result: MethodChannel.Result) {
         runOnBg({
             val py = Python.getInstance()
             val module = py.getModule("music_helper")
-            module.callAttr("download", songJson).toString()
+            module.callAttr("download", songJson, quality).toString()
         }, result)
     }
 
@@ -158,11 +161,11 @@ class MainActivity : FlutterActivity() {
         }, result)
     }
 
-    private fun batchDownload(songsJson: String, result: MethodChannel.Result) {
+    private fun batchDownload(songsJson: String, quality: String, result: MethodChannel.Result) {
         runOnBg({
             val py = Python.getInstance()
             val module = py.getModule("music_helper")
-            module.callAttr("batch_download", songsJson).toString()
+            module.callAttr("batch_download", songsJson, quality).toString()
         }, result)
     }
 
