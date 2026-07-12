@@ -74,9 +74,12 @@ class PythonBridge {
   /// 返回 [SearchResponse]，key 为音乐源，value 为歌曲列表.
   /// 失败时抛出 [PythonBridgeException].
   static Future<SearchResponse> search(String keyword,
-      {List<String>? sources}) async {
+      {List<String>? sources, int searchSize = 10}) async {
     try {
-      final args = <String, dynamic>{'keyword': keyword};
+      final args = <String, dynamic>{
+        'keyword': keyword,
+        'searchSize': searchSize,
+      };
       if (sources != null && sources.isNotEmpty) {
         args['sources'] = sources;
       }

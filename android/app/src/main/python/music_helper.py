@@ -75,15 +75,12 @@ def _get_download_dir():
     return _DOWNLOAD_DIR
 
 
-def _get_client(source_keys=None):
+def _get_client(source_keys=None, search_size=10):
     """按需初始化 MusicClient，仅包含指定的源。返回 None 表示失败。
 
     Args:
         source_keys: musicdl 内部源名列表，如 ["QQMusicClient"]。
-                     传 None 或空列表则返回 None。
-
-    缓存策略：如果已缓存的 client 包含的源集合与请求完全一致，直接复用；
-    否则重建一个新的 MusicClient（轻量操作）。
+        search_size: 每源搜索结果数量，默认 10。
     """
     global _CLIENT, _CACHED_SOURCES, _LAST_INIT_ERROR
 
@@ -91,8 +88,11 @@ def _get_client(source_keys=None):
         return None
     source_set = frozenset(source_keys)
 
-    # 缓存命中：源集合完全一致 → 直接复用
+    # 缓存命中：源集合一致 → 复用客户端，仅更新 search_size
     if _CLIENT is not None and _CACHED_SOURCES == source_set:
+        for c in _CLIENT.music_clients.values():
+            c.search_size_per_source = search_size
+            c.search_size_per_page = search_size
         return _CLIENT
 
     _ensure_imports()
@@ -101,7 +101,7 @@ def _get_client(source_keys=None):
     logging.basicConfig(level=logging.INFO)
 
     out_dir = _get_download_dir()
-    cfg = {src: {"work_dir": out_dir} for src in source_keys}
+    cfg = {src: {"work_dir": out_dir, "search_size_per_source": search_size} for src in source_keys}
 
     try:
         _CLIENT = MusicClient(
@@ -119,9 +119,9 @@ def _get_client(source_keys=None):
     return _CLIENT
 
 
-def _get_source_client(source_key):
+def _get_source_client(source_key, search_size=10):
     """获取单个源客户端（按需初始化后从 MusicClient 中取出）。"""
-    client = _get_client([source_key])
+    client = _get_client([source_key], search_size=search_size)
     if client is None:
         return None
     return client.music_clients.get(source_key)
@@ -364,26 +364,20 @@ def _to_py_list(java_list):
         return [str(java_list.get(i)) for i in range(java_list.size())]
 
 
-def search(keyword, source_names=None):
+def search(keyword, source_names=None, search_size=10):
     """搜索歌曲 / 解析歌单。返回 JSON 字符串。
-
-    智能路由：
-      - 如果 keyword 是歌单链接 → 自动调用歌单解析
-      - 否则 → 按关键词搜索
 
     Args:
         keyword: 搜索关键词 或 歌单链接。
-        source_names: 可选，指定搜索的音乐源显示名（如 ["QQ音乐"]）。
-                      不传则默认使用 QQ音乐 + 网易云音乐 两个源。
-                      如果是歌单链接，此参数被忽略（由链接自身决定源）。
+        source_names: 可选，音乐源显示名列表（如 ["QQ音乐"]）。
+        search_size: 每源返回数量，默认 10。
     """
     source_names = _to_py_list(source_names)
 
-    # 歌单链接 → 自动路由到歌单解析
     if _is_playlist_url(keyword):
         return _do_parse_playlist(keyword)
 
-    return _do_search(keyword, source_names)
+    return _do_search(keyword, source_names, search_size)
 
 
 def _resolve_source_keys(source_names):
@@ -399,13 +393,13 @@ def _resolve_source_keys(source_names):
     return [_SOURCE_KEY_MAP.get(str(n), str(n)) for n in list(source_names)]
 
 
-def _do_search(keyword, source_names=None):
+def _do_search(keyword, source_names=None, search_size=10):
     """按关键词搜索歌曲。仅初始化 UI 选中的源。"""
     try:
         _ensure_imports()
         source_keys = _resolve_source_keys(source_names)
 
-        client = _get_client(source_keys)
+        client = _get_client(source_keys, search_size=search_size)
         if client is None:
             return json.dumps(
                 {"error": _LAST_INIT_ERROR or "MusicClient not initialized"},

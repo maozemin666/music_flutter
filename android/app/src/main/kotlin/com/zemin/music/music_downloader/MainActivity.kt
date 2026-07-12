@@ -31,7 +31,8 @@ class MainActivity : FlutterActivity() {
                         return@setMethodCallHandler
                     }
                     val sources: List<String>? = call.argument<List<String>>("sources")
-                    searchSongs(keyword, sources, result)
+                    val searchSize: Int = call.argument<Int>("searchSize") ?: 10
+                    searchSongs(keyword, sources, searchSize, result)
                 }
 
                 "download" -> {
@@ -88,14 +89,14 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun searchSongs(keyword: String, sources: List<String>?, result: MethodChannel.Result) {
+    private fun searchSongs(keyword: String, sources: List<String>?, searchSize: Int, result: MethodChannel.Result) {
         try {
             val py = Python.getInstance()
             val module = py.getModule("music_helper")
             val jsonResult = if (sources != null && sources.isNotEmpty()) {
-                module.callAttr("search", keyword, sources)
+                module.callAttr("search", keyword, sources, searchSize)
             } else {
-                module.callAttr("search", keyword)
+                module.callAttr("search", keyword, null, searchSize)
             }
             val jsonStr = jsonResult.toString()
             result.success(jsonStr)
