@@ -18,6 +18,7 @@ class SongInfo {
   final String? downloadUrl;
   final int? bitrate;
   final String? identifier;
+  final String? lyric;
   final Map<String, dynamic>? rawSearch;
 
   const SongInfo({
@@ -35,6 +36,7 @@ class SongInfo {
     this.downloadUrl,
     this.bitrate,
     this.identifier,
+    this.lyric,
     this.rawSearch,
   });
 
@@ -54,6 +56,7 @@ class SongInfo {
       downloadUrl: json['downloadUrl']?.toString(),
       bitrate: (json['bitrate'] as num?)?.toInt(),
       identifier: json['identifier']?.toString(),
+      lyric: json['lyric']?.toString(),
       rawSearch: json['rawSearch'] as Map<String, dynamic>?,
     );
   }
@@ -73,6 +76,7 @@ class SongInfo {
     'downloadUrl': downloadUrl,
     'bitrate': bitrate,
     'identifier': identifier,
+    'lyric': lyric,
     'rawSearch': rawSearch,
   };
 

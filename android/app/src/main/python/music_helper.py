@@ -335,6 +335,7 @@ def _song_to_dict(song):
         "coverUrl": song.cover_url,
         "downloadUrl": download_url,
         "identifier": getattr(song, "identifier", None),
+        "lyric": getattr(song, "lyric", None),
         # Keep raw search data for download re-parsing
         "rawSearch": raw_search,
     }
@@ -440,8 +441,9 @@ def _do_search(keyword, source_names=None, search_size=10, quality='lowest'):
             qq._parsewiththirdpartapis = restricted_parse
 
             def restricted_official(search_result, song_info_flac=None, **kwargs):
-                """如果第三方解析器已返回有效结果，跳过官方 API（避免返回更高音质）。"""
+                """如果第三方解析器已返回有效结果，跳过官方 API（避免返回更高音质），但仍获取歌词。"""
                 if song_info_flac and song_info_flac.with_valid_download_url:
+                    _supplement_lyric(qq, search_result, song_info_flac)
                     return song_info_flac
                 return restored_official(search_result, song_info_flac=song_info_flac, **kwargs)
             qq._parsewithofficialapiv1 = restricted_official
@@ -508,12 +510,20 @@ def download(song_json, quality='lowest'):
                 ext=ext,
                 song_name=data.get("songName", "unknown"),
                 singers=data.get("singers", ""),
+                album=data.get("album", ""),
                 identifier=song_id,
                 work_dir=out_dir,
+                cover_url=data.get("coverUrl"),
+                lyric=data.get("lyric"),
                 raw_data={"search": search_result, "download": {}, "lyric": {}},
             )
             song_info.download_url_status = {"ok": True}
             IOUtils.touchdir(out_dir)
+            # 自定义文件命名: {songName}-{singers}-{album}-{identifier}.{ext}
+            song_info._save_path = _build_save_path(
+                out_dir, data.get("songName", ""), data.get("singers", ""),
+                data.get("album", ""), song_id, ext
+            )
             try:
                 downloaded = src_client.download([song_info])
                 # 使用 download() 返回的 SongInfo（含实际 save_path），而非重新计算
@@ -549,6 +559,14 @@ def download(song_json, quality='lowest'):
 
         song_info.work_dir = out_dir
         IOUtils.touchdir(song_info.work_dir)
+        # 自定义文件命名: {songName}-{singers}-{album}-{identifier}.{ext}
+        song_info._save_path = _build_save_path(
+            out_dir, getattr(song_info, 'song_name', ''),
+            getattr(song_info, 'singers', ''),
+            getattr(song_info, 'album', ''),
+            getattr(song_info, 'identifier', ''),
+            getattr(song_info, 'ext', 'mp3')
+        )
         src_client.download([song_info])
         save_path = getattr(song_info, "save_path", "")
 
@@ -572,15 +590,89 @@ def download(song_json, quality='lowest'):
         )
 
 
+def _build_save_path(work_dir, song_name, singers, album, identifier, ext):
+    """构建下载文件保存路径: {songName}-{singers}-{album}-{identifier}.{ext}
+
+    示例: /downloads/青花瓷-周杰伦-我很忙-002qU5aY3Qu24y.m4a
+    """
+    _NIL = {'NULL', 'null', 'None', 'none', ''}
+    parts = []
+    for v in (song_name, singers, album, identifier):
+        s = str(v).strip() if v else ''
+        if s and s not in _NIL:
+            parts.append(s)
+    base = '-'.join(parts) if parts else 'unknown'
+    ext_clean = str(ext).removeprefix('.') if ext else 'mp3'
+    return os.path.join(str(work_dir), f"{base}.{ext_clean}")
+
+
+def _supplement_lyric(src_client, search_result, song_info):
+    """根据音乐源类型从对应官方歌词 API 获取歌词，补充到 SongInfo 中。
+
+    与各源 _parsewithofficialapiv1 的歌词补充逻辑一致：
+      - QQ音乐:     c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg
+      - 网易云音乐:  interface3.music.163.com/api/song/lyric
+    """
+    source = getattr(src_client, 'source', '')
+
+    # 如果已有有效歌词（非 None/NULL），跳过
+    current = getattr(song_info, 'lyric', None)
+    if current and str(current) not in {'NULL', 'null', 'None', 'none', ''}:
+        return
+
+    try:
+        import base64 as _b64
+        from musicdl.modules.utils import resp2json as _r2j, cleanlrc as _clrc, safeextractfromdict as _sfd
+
+        if source == 'QQMusicClient':
+            song_id = search_result.get('mid') or search_result.get('songmid')
+            if not song_id:
+                return
+            params = {'songmid': str(song_id), 'g_tk': '5381', 'loginUin': '0',
+                      'hostUin': '0', 'format': 'json', 'inCharset': 'utf8',
+                      'outCharset': 'utf-8', 'platform': 'yqq'}
+            resp = src_client.get(
+                'https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg',
+                headers={'Referer': 'https://y.qq.com/portal/player.html'},
+                params=params,
+            )
+            resp.raise_for_status()
+            lyric_result = _r2j(resp)
+            lyric = _clrc(_b64.b64decode(lyric_result.get('lyric') or b'').decode('utf-8'))
+
+        elif source == 'NeteaseMusicClient':
+            song_id = search_result.get('id')
+            if not song_id:
+                return
+            data = {'id': song_id, 'cp': 'false', 'tv': '0', 'lv': '0',
+                    'rv': '0', 'kv': '0', 'yv': '0', 'ytv': '0', 'yrv': '0'}
+            resp = src_client.post(
+                'https://interface3.music.163.com/api/song/lyric',
+                data=data,
+            )
+            resp.raise_for_status()
+            lyric_result = _r2j(resp)
+            lyric = _clrc(_sfd(lyric_result, ['lrc', 'lyric'], '') or '')
+        else:
+            return
+
+        if lyric and lyric not in {'NULL', 'null', 'None', 'none'}:
+            song_info.lyric = lyric
+            song_info.raw_data['lyric'] = lyric_result
+    except Exception:
+        pass
+
+
 def _reparse_with_quality(src_client, search_result, quality):
     """按音质偏好重新解析下载链接。
 
-    与 _do_search 中的 restricted_parse / restricted_official 逻辑一致：
+    QQ音乐：
       - 'high':     所有解析器（L1+L2+L3+L4），FLAC 优先
       - 'standard':  L2+L3+L4（320k MP3/M4A 为主）
       - 'lowest':    L3+L4（128k MP3）
+    其他源（网易云等）：解析器无层级划分，统一走完整流程。
 
-    参照原始 musicdl qq.py _search 流程：
+    参照原始 musicdl _search 流程：
       song_info_flac = _parsewiththirdpartapis(...)  → 第三方 API
       song_info = _parsewithofficialapiv1(..., song_info_flac=flac)  → 官方 API 比较
       final = song_info if valid else song_info_flac
@@ -589,8 +681,8 @@ def _reparse_with_quality(src_client, search_result, quality):
 
     source_key = src_client.source
 
-    if quality == 'high':
-        # 高音质: 使用原始解析器（所有层级），走完整 _search 流程
+    if quality == 'high' or source_key != 'QQMusicClient':
+        # 高音质 / 非QQ源: 使用原始解析器，走完整 _search 流程
         song_info_flac = src_client._parsewiththirdpartapis(search_result=search_result)
         if song_info_flac and song_info_flac.with_valid_download_url and song_info_flac.ext in _ALT.VALID_AUDIO_EXTS:
             song_info = song_info_flac
@@ -604,7 +696,7 @@ def _reparse_with_quality(src_client, search_result, quality):
             song_info = src_client._parsewithofficialapiv1(search_result=search_result)
         return song_info if (song_info and song_info.with_valid_download_url) else None
 
-    # standard / lowest: 限制解析器层级
+    # QQ音乐 standard / lowest: 限制解析器层级
     if quality == 'lowest':
         parsers = [
             src_client._parsewithcyapi, src_client._parsewithxunhuisiapi,
@@ -627,8 +719,9 @@ def _reparse_with_quality(src_client, search_result, quality):
                 song_info_flac = si
                 break
 
-    # 官方 API 比较（等同于 restricted_official：若受限解析已有有效结果，跳过官方 API）
+    # 官方 API 比较（等同于 restricted_official：若受限解析已有有效结果，跳过官方 API 但仍补充歌词）
     if song_info_flac.with_valid_download_url and song_info_flac.ext in _ALT.VALID_AUDIO_EXTS:
+        _supplement_lyric(src_client, search_result, song_info_flac)
         return song_info_flac
 
     # 受限解析失败，走官方 API（传入 song_info_flac 做大小比较）
