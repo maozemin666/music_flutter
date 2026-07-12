@@ -666,13 +666,12 @@ def _supplement_lyric(src_client, search_result, song_info):
 def _reparse_with_quality(src_client, search_result, quality):
     """按音质偏好重新解析下载链接。
 
-    QQ音乐：
+    与 _do_search 中的 restricted_parse / restricted_official 逻辑一致：
       - 'high':     所有解析器（L1+L2+L3+L4），FLAC 优先
       - 'standard':  L2+L3+L4（320k MP3/M4A 为主）
       - 'lowest':    L3+L4（128k MP3）
-    其他源（网易云等）：解析器无层级划分，统一走完整流程。
 
-    参照原始 musicdl _search 流程：
+    参照原始 musicdl qq.py _search 流程：
       song_info_flac = _parsewiththirdpartapis(...)  → 第三方 API
       song_info = _parsewithofficialapiv1(..., song_info_flac=flac)  → 官方 API 比较
       final = song_info if valid else song_info_flac
@@ -696,7 +695,7 @@ def _reparse_with_quality(src_client, search_result, quality):
             song_info = src_client._parsewithofficialapiv1(search_result=search_result)
         return song_info if (song_info and song_info.with_valid_download_url) else None
 
-    # QQ音乐 standard / lowest: 限制解析器层级
+    # standard / lowest: 限制解析器层级
     if quality == 'lowest':
         parsers = [
             src_client._parsewithcyapi, src_client._parsewithxunhuisiapi,
@@ -736,19 +735,15 @@ def _reparse_with_quality(src_client, search_result, quality):
 
 
 def _is_audio_file(filepath):
-    """简单校验：文件存在且大小合理（不超过 50MB）。
+    """简单校验：文件存在、非空、非 HTML/JSON。
 
-    不再依赖魔数校验，避免因 M4A 品牌差异误判。
+    通过文件头检测假文件（HTML 错误页 / JSON 响应），不做大小限制。
     """
     if not os.path.exists(filepath):
         return False
     try:
-        file_size = os.path.getsize(filepath)
-        if file_size == 0:
+        if os.path.getsize(filepath) == 0:
             return False
-        if file_size > 50 * 1024 * 1024:
-            return False
-        # 检查是否明显是 HTML/JSON
         with open(filepath, 'rb') as f:
             header = f.read(16)
         if header[:4].lower() in (b'<htm', b'<!do', b'<?xm'):
