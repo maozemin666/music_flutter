@@ -77,7 +77,17 @@ class _MusicListPageState extends State<MusicListPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope(
+      canPop: !_isMultiSelectMode,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _isMultiSelectMode) {
+          setState(() {
+            _isMultiSelectMode = false;
+            _selectedIds.clear();
+          });
+        }
+      },
+      child: Scaffold(
       appBar: AppBar(
         title: const Text('音乐下载器'),
         backgroundColor: Colors.white,
@@ -103,6 +113,7 @@ class _MusicListPageState extends State<MusicListPage> {
           if (_isMultiSelectMode) _buildBottomBar(),
         ],
       ),
+    ),
     );
   }
 
@@ -160,6 +171,7 @@ class _MusicListPageState extends State<MusicListPage> {
         ),
         const SizedBox(height: 8),
         Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             const Text(
               '单源显示数量',
@@ -180,6 +192,8 @@ class _MusicListPageState extends State<MusicListPage> {
                   DropdownMenuItem(value: 10, child: Text('10 条')),
                   DropdownMenuItem(value: 15, child: Text('15 条')),
                   DropdownMenuItem(value: 20, child: Text('20 条')),
+                  DropdownMenuItem(value: 20, child: Text('50 条')),
+                  DropdownMenuItem(value: 20, child: Text('100 条')),
                 ],
                 onChanged: (v) {
                   if (v != null) {
@@ -310,6 +324,7 @@ class _MusicListPageState extends State<MusicListPage> {
   // ======================== 搜索 ========================
   Future<void> _search(String keyword) async {
     _showLoadingDialog('正在搜索...');
+    await Future.delayed(const Duration(milliseconds: 50));
     setState(() {
       _isSearching = true;
       _errorMessage = null;
@@ -509,15 +524,6 @@ class _MusicListPageState extends State<MusicListPage> {
               ],
             ),
           ),
-          if (SongInfo.isValid(song.downloadUrl))
-            Padding(
-              padding: const EdgeInsets.only(left: 8),
-              child: Icon(
-                Icons.download,
-                size: 20,
-                color: Colors.blue.shade400,
-              ),
-            ),
         ],
       ),
     );
@@ -754,6 +760,7 @@ class _MusicListPageState extends State<MusicListPage> {
   // ======================== 下载逻辑 ========================
   Future<void> _downloadSong(SongInfo song) async {
     _showLoadingDialog('正在下载...');
+    await Future.delayed(const Duration(milliseconds: 50));
     try {
       final result = await PythonBridge.download(song);
       _dismissLoadingDialog();
@@ -792,6 +799,7 @@ class _MusicListPageState extends State<MusicListPage> {
         _selectedIds.map((i) => _songs[i]).toList();
 
     _showLoadingDialog('正在下载 ${selectedSongs.length} 首...');
+    await Future.delayed(const Duration(milliseconds: 50));
     setState(() => _isDownloading = true);
 
     try {
