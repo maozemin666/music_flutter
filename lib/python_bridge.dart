@@ -215,6 +215,25 @@ class PythonBridge {
       throw PythonBridgeException('Failed to get version: $e');
     }
   }
+
+  /// 设置下载目录.
+  static Future<void> setDownloadDir(String dir) async {
+    try {
+      await _channel.invokeMethod('setDownloadDir', {'dir': dir});
+    } catch (e) {
+      throw PythonBridgeException('Failed to set download dir: $e');
+    }
+  }
+
+  /// 获取当前下载目录.
+  static Future<String> getDownloadDir() async {
+    try {
+      final dir = await _channel.invokeMethod<String>('getDownloadDir');
+      return dir ?? '';
+    } catch (e) {
+      throw PythonBridgeException('Failed to get download dir: $e');
+    }
+  }
 }
 
 /// PythonBridge 操作异常.

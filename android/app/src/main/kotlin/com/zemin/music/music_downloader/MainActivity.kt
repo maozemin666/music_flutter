@@ -73,6 +73,19 @@ class MainActivity : FlutterActivity() {
                     batchDownload(songsJson, result)
                 }
 
+                "setDownloadDir" -> {
+                    val dir = call.argument<String>("dir") ?: ""
+                    if (dir.isBlank()) {
+                        result.error("INVALID_ARGS", "dir is required", null)
+                        return@setMethodCallHandler
+                    }
+                    setDownloadDir(dir, result)
+                }
+
+                "getDownloadDir" -> {
+                    getDownloadDir(result)
+                }
+
                 else -> {
                     result.notImplemented()
                 }
@@ -151,5 +164,31 @@ class MainActivity : FlutterActivity() {
             val module = py.getModule("music_helper")
             module.callAttr("batch_download", songsJson).toString()
         }, result)
+    }
+
+    private var downloadDir: String = ""
+
+    private fun setDownloadDir(dir: String, result: MethodChannel.Result) {
+        try {
+            downloadDir = dir
+            val py = Python.getInstance()
+            val module = py.getModule("music_helper")
+            module.callAttr("set_download_dir", dir)
+            result.success("ok")
+        } catch (e: Exception) {
+            Log.e(TAG, "setDownloadDir error", e)
+            result.error("PYTHON_ERROR", e.message ?: "Unknown error", null)
+        }
+    }
+
+    private fun getDownloadDir(result: MethodChannel.Result) {
+        try {
+            if (downloadDir.isEmpty()) {
+                downloadDir = getExternalFilesDir(null)?.absolutePath ?: filesDir.absolutePath
+            }
+            result.success(downloadDir)
+        } catch (e: Exception) {
+            result.error("PYTHON_ERROR", e.message ?: "Unknown error", null)
+        }
     }
 }
