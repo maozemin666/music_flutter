@@ -349,6 +349,21 @@ def _is_playlist_url(text):
     )
 
 
+def _to_py_list(java_list):
+    """将 Chaquopy 传入的 Java ArrayList 转为 Python list。
+
+    Chaquopy 从 Kotlin 传 List<T> 到 Python 时，对象是 java.util.ArrayList，
+    它不支持 Python 的迭代协议（__iter__），所以 list() 会报错
+    'ArrayList object is not iterable'。必须用 Java 的 .size() 和 .get(i) 手动转换。
+    """
+    if java_list is None:
+        return None
+    try:
+        return list(java_list)
+    except TypeError:
+        return [str(java_list.get(i)) for i in range(java_list.size())]
+
+
 def search(keyword, source_names=None):
     """搜索歌曲 / 解析歌单。返回 JSON 字符串。
 
@@ -362,6 +377,8 @@ def search(keyword, source_names=None):
                       不传则默认使用 QQ音乐 + 网易云音乐 两个源。
                       如果是歌单链接，此参数被忽略（由链接自身决定源）。
     """
+    source_names = _to_py_list(source_names)
+
     # 歌单链接 → 自动路由到歌单解析
     if _is_playlist_url(keyword):
         return _do_parse_playlist(keyword)
