@@ -55,6 +55,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
     final savedSize = prefs.getInt(_prefsKeySize);
     if (mounted) {
       setState(() {
+        _selectedSources.clear();
         if (savedSources != null && savedSources.isNotEmpty) {
           _selectedSources
               .addAll(savedSources.where((s) => _sources.contains(s)));

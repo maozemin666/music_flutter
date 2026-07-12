@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:permission_handler/permission_handler.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'python_bridge.dart';
@@ -33,7 +33,6 @@ class _SettingsPageState extends State<SettingsPage> {
   late int _searchSize;
   String _audioQuality = 'standard';
   String _downloadDir = '';
-  final _dirController = TextEditingController();
   bool _loadingDir = true;
 
   @override
@@ -53,7 +52,6 @@ class _SettingsPageState extends State<SettingsPage> {
       if (mounted) {
         setState(() {
           _downloadDir = current;
-          _dirController.text = current;
           _loadingDir = false;
         });
       }
@@ -61,7 +59,6 @@ class _SettingsPageState extends State<SettingsPage> {
       if (mounted) {
         setState(() {
           _downloadDir = saved ?? '';
-          _dirController.text = _downloadDir;
           _loadingDir = false;
         });
       }
@@ -83,40 +80,19 @@ class _SettingsPageState extends State<SettingsPage> {
     await prefs.setString(_prefsKeyQuality, v);
   }
 
-  Future<void> _changeDownloadDir() async {
-    final newDir = _dirController.text.trim();
-    if (newDir.isEmpty || newDir == _downloadDir) return;
-
-    // 请求存储权限
-    var status = await Permission.storage.status;
-    if (!status.isGranted) {
-      status = await Permission.storage.request();
-    }
-    if (!status.isGranted) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('需要存储权限才能更改下载目录')),
-        );
-      }
-      return;
-    }
+  Future<void> _browseDownloadDir() async {
+    final result = await FilePicker.platform.getDirectoryPath();
+    if (result == null || result == _downloadDir) return;
 
     try {
-      await PythonBridge.setDownloadDir(newDir);
-      setState(() => _downloadDir = newDir);
+      await PythonBridge.setDownloadDir(result);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefsKeyDir, result);
+      setState(() => _downloadDir = result);
+    } on PythonBridgeException catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('下载目录已更新'),
-            backgroundColor: Colors.green,
-          ),
-        );
-      }
-    } catch (e) {
-      _dirController.text = _downloadDir;
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('设置失败: $e'), backgroundColor: Colors.red),
+          SnackBar(content: Text('设置失败: ${e.message}'), backgroundColor: Colors.red),
         );
       }
     }
@@ -124,7 +100,6 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   void dispose() {
-    _dirController.dispose();
     super.dispose();
   }
 
@@ -270,43 +245,24 @@ class _SettingsPageState extends State<SettingsPage> {
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: TextField(
-                              controller: _dirController,
-                              style: const TextStyle(fontSize: 14),
-                              decoration: InputDecoration(
-                                isDense: true,
-                                contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 10, vertical: 8),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                                hintText: '输入下载目录路径',
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          ElevatedButton(
-                            onPressed: _changeDownloadDir,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: Colors.blue,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 10),
-                            ),
-                            child: const Text('应用'),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
                       Text(
-                        '当前: $_downloadDir',
+                        _downloadDir,
                         style:
-                            const TextStyle(fontSize: 12, color: Colors.grey),
+                            const TextStyle(fontSize: 13, color: Colors.grey),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 8),
+                      ElevatedButton.icon(
+                        onPressed: _browseDownloadDir,
+                        icon: const Icon(Icons.folder_open, size: 18),
+                        label: const Text('浏览'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.blue,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 10),
+                        ),
                       ),
                     ],
                   ),
