@@ -68,12 +68,19 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
-  Future<void> _save() async {
+  Future<void> _saveSources() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_prefsKeySources, _selectedSources.toList());
-    await prefs.setInt(_prefsKeySize, _searchSize);
-    await prefs.setString(_prefsKeyDir, _downloadDir);
-    await prefs.setString(_prefsKeyQuality, _audioQuality);
+  }
+
+  Future<void> _saveSize(int v) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_prefsKeySize, v);
+  }
+
+  Future<void> _saveQuality(String v) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_prefsKeyQuality, v);
   }
 
   Future<void> _changeDownloadDir() async {
@@ -165,6 +172,7 @@ class _SettingsPageState extends State<SettingsPage> {
                                 }
                               }
                             });
+                            _saveSources();
                           },
                           selectedColor: Colors.blue.shade100,
                           backgroundColor: Colors.grey.shade200,
@@ -207,7 +215,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       DropdownMenuItem(value: 'high', child: Text('高音质')),
                     ],
                     onChanged: (v) {
-                      if (v != null) setState(() => _audioQuality = v);
+                      if (v != null) {
+                        setState(() => _audioQuality = v);
+                        _saveQuality(v);
+                      }
                     },
                   ),
                 ),
@@ -240,7 +251,10 @@ class _SettingsPageState extends State<SettingsPage> {
                       DropdownMenuItem(value: 100, child: Text('100 条')),
                     ],
                     onChanged: (v) {
-                      if (v != null) setState(() => _searchSize = v);
+                      if (v != null) {
+                        setState(() => _searchSize = v);
+                        _saveSize(v);
+                      }
                     },
                   ),
                 ),
@@ -298,30 +312,6 @@ class _SettingsPageState extends State<SettingsPage> {
                   ),
           ),
         ],
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: ElevatedButton(
-            onPressed: () {
-              _save();
-              Navigator.of(context).pop({
-                'sources': _selectedSources,
-                'searchSize': _searchSize,
-                'audioQuality': _audioQuality,
-              });
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.blue,
-              foregroundColor: Colors.white,
-              minimumSize: const Size.fromHeight(44),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
-            child: const Text('保存', style: TextStyle(fontSize: 16)),
-          ),
-        ),
       ),
     );
   }

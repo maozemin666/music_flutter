@@ -125,7 +125,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
   }
 
   Future<void> _openSettings() async {
-    final result = await Navigator.of(context).push<Map<String, dynamic>>(
+    await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => SettingsPage(
           selectedSources: _selectedSources,
@@ -135,15 +135,8 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
       ),
     );
     _hideKeyboard();
-    if (result != null && mounted) {
-      setState(() {
-        _selectedSources
-          ..clear()
-          ..addAll(result['sources'] as Set<String>);
-        _searchSize = result['searchSize'] as int;
-        _audioQuality = result['audioQuality'] as String;
-      });
-    }
+    // 设置页已自动保存，重新加载即可
+    await _loadPrefs();
   }
 
   // ======================== 搜索框 ========================
