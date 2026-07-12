@@ -241,6 +241,20 @@ class PythonBridge {
       throw PythonBridgeException('Failed to get download dir: $e');
     }
   }
+
+  /// Android 11+: 检查是否有所有文件访问权限.
+  static Future<bool> hasStoragePermission() async {
+    try {
+      return await _channel.invokeMethod<bool>('hasStoragePerm') ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Android 11+: 跳转系统设置请求所有文件访问权限.
+  static Future<void> requestStoragePermission() async {
+    await _channel.invokeMethod('requestStoragePerm');
+  }
 }
 
 /// PythonBridge 操作异常.

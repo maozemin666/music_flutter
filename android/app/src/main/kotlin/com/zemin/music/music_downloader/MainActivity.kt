@@ -1,7 +1,11 @@
 ﻿package com.zemin.music.music_downloader
 
+import android.content.Intent
+import android.os.Build
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
@@ -89,6 +93,15 @@ class MainActivity : FlutterActivity() {
                     getDownloadDir(result)
                 }
 
+                "hasStoragePerm" -> {
+                    result.success(hasStoragePermission())
+                }
+
+                "requestStoragePerm" -> {
+                    requestStoragePermission()
+                    result.success(null)
+                }
+
                 else -> {
                     result.notImplemented()
                 }
@@ -96,11 +109,39 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun hasStoragePermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            true // Android 10 及以下通过 requestLegacyExternalStorage 已支持
+        }
+    }
+
+    private fun requestStoragePermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+            val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                data = android.net.Uri.parse("package:$packageName")
+            }
+            startActivity(intent)
+        }
+    }
+
+    private fun buildDefaultDir(): String {
+        return try {
+            java.io.File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "M-MusicDownload")
+                .apply { mkdirs() }.absolutePath
+        } catch (e: Exception) {
+            Log.w(TAG, "Cannot use public Downloads, fallback to app-private dir", e)
+            java.io.File(getExternalFilesDir(null), "M-MusicDownload").apply { mkdirs() }.absolutePath
+        }
+    }
+
     private fun initPython() {
         if (!Python.isStarted()) {
             Python.start(AndroidPlatform(this))
             try {
-                val downloadDir = getExternalFilesDir(null)?.absolutePath ?: filesDir.absolutePath
+                val downloadDir = buildDefaultDir()
+                this.downloadDir = downloadDir
                 val py = Python.getInstance()
                 val module = py.getModule("music_helper")
                 module.callAttr("set_download_dir", downloadDir)
@@ -187,7 +228,7 @@ class MainActivity : FlutterActivity() {
     private fun getDownloadDir(result: MethodChannel.Result) {
         try {
             if (downloadDir.isEmpty()) {
-                downloadDir = getExternalFilesDir(null)?.absolutePath ?: filesDir.absolutePath
+                downloadDir = buildDefaultDir()
             }
             result.success(downloadDir)
         } catch (e: Exception) {
