@@ -96,6 +96,7 @@ class MainActivity : FlutterActivity() {
             Python.start(AndroidPlatform(this))
             try {
                 cacheDir = File(getExternalFilesDir(null), CACHE_DIR_NAME).absolutePath
+                cleanCacheDir(cacheDir)
                 downloadDir = MEDIA_RELATIVE_PATH
                 getPyModule().callAttr("set_download_dir", cacheDir)
                 Log.i(TAG, "Cache: $cacheDir, MediaStore: $downloadDir")
@@ -117,6 +118,21 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun getPyModule() = Python.getInstance().getModule(PYTHON_MODULE)
+
+    /** 递归删除缓存目录下所有文件，防止残留堆积。 */
+    private fun cleanCacheDir(dirPath: String) {
+        try {
+            val dir = File(dirPath)
+            if (!dir.exists() || !dir.isDirectory) return
+            dir.listFiles()?.forEach { file ->
+                if (file.isFile) file.delete()
+                else if (file.isDirectory) file.deleteRecursively()
+            }
+            Log.i(TAG, "Cleaned cache: $dirPath")
+        } catch (e: Exception) {
+            Log.w(TAG, "Cache cleanup failed", e)
+        }
+    }
 
     // ---- Python 调用 ----
 
