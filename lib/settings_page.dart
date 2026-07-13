@@ -35,6 +35,8 @@ class _SettingsPageState extends State<SettingsPage> {
   String _audioQuality = 'standard';
   String _downloadDir = '';
   bool _loadingDir = true;
+  String _dlVersion = '';
+  String _appVersion = '';
 
   @override
   void initState() {
@@ -43,6 +45,22 @@ class _SettingsPageState extends State<SettingsPage> {
     _searchSize = widget.searchSize;
     _audioQuality = widget.audioQuality;
     _loadDownloadDir();
+    _loadVersion();
+    _loadAppVersion();
+  }
+
+  Future<void> _loadVersion() async {
+    try {
+      final v = await PythonBridge.getVersion();
+      if (mounted) setState(() => _dlVersion = v);
+    } catch (_) {}
+  }
+
+  Future<void> _loadAppVersion() async {
+    try {
+      final v = await PythonBridge.getAppVersion();
+      if (mounted) setState(() => _appVersion = v);
+    } catch (_) {}
   }
 
   Future<void> _loadDownloadDir() async {
@@ -269,6 +287,13 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
                     ],
                   ),
+          ),
+          const SizedBox(height: 24),
+          Center(
+            child: Text(
+              'v$_appVersion  |  Supported by musicdl v$_dlVersion',
+              style: const TextStyle(fontSize: 13, color: Colors.grey),
+            ),
           ),
         ],
       ),

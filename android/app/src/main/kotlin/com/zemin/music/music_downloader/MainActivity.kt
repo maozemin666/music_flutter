@@ -57,6 +57,10 @@ class MainActivity : FlutterActivity() {
                     getMusicDlVersion(result)
                 }
 
+                "getAppVersion" -> {
+                    getAppVersion(result)
+                }
+
                 "parsePlaylist" -> {
                     val playlistUrl = call.argument<String>("playlistUrl") ?: ""
                     if (playlistUrl.isBlank()) {
@@ -146,11 +150,16 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun getMusicDlVersion(result: MethodChannel.Result) {
-        runOnBg({
-            val py = Python.getInstance()
-            val module = py.getModule("music_helper")
-            module.callAttr("get_version").toString()
-        }, result)
+        runOnBg({ Python.getInstance().getModule("music_helper").callAttr("get_version").toString() }, result)
+    }
+
+    private fun getAppVersion(result: MethodChannel.Result) {
+        try {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            result.success(info.versionName ?: "1.0.0")
+        } catch (e: Exception) {
+            result.success("1.0.0")
+        }
     }
 
     private fun parsePlaylist(playlistUrl: String, result: MethodChannel.Result) {

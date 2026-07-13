@@ -227,6 +227,16 @@ class PythonBridge {
     }
   }
 
+  /// 获取应用版本号.
+  static Future<String> getAppVersion() async {
+    try {
+      final version = await _channel.invokeMethod<String>('getAppVersion');
+      return version ?? '1.0.0';
+    } catch (e) {
+      return '1.0.0';
+    }
+  }
+
   /// 设置下载目录.
   static Future<void> setDownloadDir(String dir) async {
     try {
