@@ -56,6 +56,35 @@ _LAST_INIT_ERROR = None
 # 下载目录，由 Android 通过 set_download_dir() 设置
 _DOWNLOAD_DIR = None
 
+# ---- 常量 ----
+_NIL_SET = {'NULL', 'null', 'None', 'none', ''}
+_JSON_KEY_ERROR = 'error'
+_JSON_KEY_STATUS = 'status'
+_JSON_KEY_OK = 'ok'
+_JSON_KEY_SAVE_PATH = 'savePath'
+_JSON_KEY_LRC_PATH = 'lrcPath'
+_JSON_KEY_TRACEBACK = 'traceback'
+_JSON_KEY_SEARCH = 'search'
+_JSON_KEY_DOWNLOAD = 'download'
+_JSON_KEY_LYRIC = 'lyric'
+_QUALITY_LOWEST = 'lowest'
+_QUALITY_STANDARD = 'standard'
+_QUALITY_HIGH = 'high'
+_DEFAULT_EXT = 'mp3'
+_SOURCE_QQ = "QQMusicClient"
+_SOURCE_NETEASE = "NeteaseMusicClient"
+_SOURCE_QQ_DISPLAY = "QQ音乐"
+_SOURCE_NETEASE_DISPLAY = "网易云音乐"
+# 源名称映射: musicdl 内部名 → 用户友好名
+_SOURCE_NAME_MAP = {
+    _SOURCE_QQ: _SOURCE_QQ_DISPLAY,
+    _SOURCE_NETEASE: _SOURCE_NETEASE_DISPLAY,
+}
+# 反向映射: 用户友好名 → musicdl 内部名
+_SOURCE_KEY_MAP = {v: k for k, v in _SOURCE_NAME_MAP.items()}
+_DEFAULT_SOURCES = [_SOURCE_QQ, _SOURCE_NETEASE]
+_TEMP_DIR_NAME = "MusicDownloader"
+
 
 def set_download_dir(path):
     """Called from Android to set the download output directory."""
@@ -126,17 +155,6 @@ def _get_source_client(source_key, search_size=10):
     if client is None:
         return None
     return client.music_clients.get(source_key)
-# 源名称映射: musicdl 内部名 → 用户友好名
-_SOURCE_NAME_MAP = {
-    "QQMusicClient": "QQ音乐",
-    "NeteaseMusicClient": "网易云音乐",
-    "KuwoMusicClient": "酷我音乐",
-    "MiguMusicClient": "咪咕音乐",
-    "QianqianMusicClient": "千千音乐",
-}
-# 反向映射: 用户友好名 → musicdl 内部名
-_SOURCE_KEY_MAP = {v: k for k, v in _SOURCE_NAME_MAP.items()}
-
 
 def _extract_ext_from_url(url):
     """从下载 URL 提取文件扩展名（兜底逻辑）。"""
@@ -419,12 +437,12 @@ def _do_search(keyword, source_names=None, search_size=10, quality='lowest'):
         # 低/标准音质：搜索前临时替换 QQ 客户端解析器，限制音质等级
         restored_parse = None
         restored_official = None
-        if quality != 'high' and "QQMusicClient" in client.music_clients:
+        if quality != _QUALITY_HIGH and "QQMusicClient" in client.music_clients:
             qq = client.music_clients["QQMusicClient"]
             restored_parse = qq._parsewiththirdpartapis
             restored_official = qq._parsewithofficialapiv1
 
-            if quality == 'lowest':
+            if quality == _QUALITY_LOWEST:
                 parsers = [qq._parsewithcyapi, qq._parsewithxunhuisiapi, qq._parsewithlxmusicapi, qq._parsewithlpzapi]
             else:
                 parsers = [qq._parsewithxianyuwapi, qq._parsewithnkiapi, qq._parsewithtangapi, qq._parsewith317akapi,
@@ -595,7 +613,7 @@ def _build_save_path(work_dir, song_name, singers, album, identifier, ext):
 
     示例: /downloads/青花瓷-周杰伦-我很忙-002qU5aY3Qu24y.m4a
     """
-    _NIL = {'NULL', 'null', 'None', 'none', ''}
+    _NIL = _NIL_SET
     parts = []
     for v in (song_name, singers, album, identifier):
         s = str(v).strip() if v else ''
@@ -617,7 +635,7 @@ def _supplement_lyric(src_client, search_result, song_info):
 
     # 如果已有有效歌词（非 None/NULL），跳过
     current = getattr(song_info, 'lyric', None)
-    if current and str(current) not in {'NULL', 'null', 'None', 'none', ''}:
+    if current and str(current) not in _NIL_SET:
         return
 
     try:
@@ -656,7 +674,7 @@ def _supplement_lyric(src_client, search_result, song_info):
         else:
             return
 
-        if lyric and lyric not in {'NULL', 'null', 'None', 'none'}:
+        if lyric and lyric not in _NIL_SET:
             song_info.lyric = lyric
             song_info.raw_data['lyric'] = lyric_result
     except Exception:
@@ -696,7 +714,7 @@ def _reparse_with_quality(src_client, search_result, quality):
         return song_info if (song_info and song_info.with_valid_download_url) else None
 
     # standard / lowest: 限制解析器层级
-    if quality == 'lowest':
+    if quality == _QUALITY_LOWEST:
         parsers = [
             src_client._parsewithcyapi, src_client._parsewithxunhuisiapi,
             src_client._parsewithlxmusicapi, src_client._parsewithlpzapi

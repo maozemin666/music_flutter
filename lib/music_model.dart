@@ -1,8 +1,6 @@
+import 'constants.dart';
+
 /// 统一的歌曲信息数据模型，与 Python musicdl SongInfo 字段对应。
-///
-/// 这是 Flutter 端的唯一歌曲数据模型，同时用于：
-///   - Python ↔ Flutter 桥接（MethodChannel JSON 序列化）
-///   - UI 层展示
 class SongInfo {
   final String? source;
   final String? sourceKey;
@@ -42,52 +40,51 @@ class SongInfo {
 
   factory SongInfo.fromJson(Map<String, dynamic> json) {
     return SongInfo(
-      source: json['source']?.toString(),
-      sourceKey: json['sourceKey']?.toString(),
-      songName: json['songName']?.toString() ?? '',
-      singers: json['singers']?.toString() ?? '',
-      album: json['album']?.toString(),
-      duration: json['duration']?.toString(),
-      durationS: (json['durationS'] as num?)?.toInt(),
-      ext: json['ext']?.toString(),
-      fileSize: json['fileSize']?.toString(),
-      fileSizeBytes: (json['fileSizeBytes'] as num?)?.toInt(),
-      coverUrl: json['coverUrl']?.toString(),
-      downloadUrl: json['downloadUrl']?.toString(),
-      bitrate: (json['bitrate'] as num?)?.toInt(),
-      identifier: json['identifier']?.toString(),
-      lyric: json['lyric']?.toString(),
-      rawSearch: json['rawSearch'] as Map<String, dynamic>?,
+      source: json[AppConstants.songJsonSource]?.toString(),
+      sourceKey: json[AppConstants.songJsonSourceKey]?.toString(),
+      songName: json[AppConstants.songJsonSongName]?.toString() ?? '',
+      singers: json[AppConstants.songJsonSingers]?.toString() ?? '',
+      album: json[AppConstants.songJsonAlbum]?.toString(),
+      duration: json[AppConstants.songJsonDuration]?.toString(),
+      durationS: (json[AppConstants.songJsonDurationS] as num?)?.toInt(),
+      ext: json[AppConstants.songJsonExt]?.toString(),
+      fileSize: json[AppConstants.songJsonFileSize]?.toString(),
+      fileSizeBytes: (json[AppConstants.songJsonFileSizeBytes] as num?)
+          ?.toInt(),
+      coverUrl: json[AppConstants.songJsonCoverUrl]?.toString(),
+      downloadUrl: json[AppConstants.songJsonDownloadUrl]?.toString(),
+      bitrate: (json[AppConstants.songJsonBitrate] as num?)?.toInt(),
+      identifier: json[AppConstants.songJsonIdentifier]?.toString(),
+      lyric: json[AppConstants.songJsonLyric]?.toString(),
+      rawSearch: json[AppConstants.songJsonRawSearch] as Map<String, dynamic>?,
     );
   }
 
   Map<String, dynamic> toJson() => {
-    'source': source,
-    'sourceKey': sourceKey,
-    'songName': songName,
-    'singers': singers,
-    'album': album,
-    'duration': duration,
-    'durationS': durationS,
-    'ext': ext,
-    'fileSize': fileSize,
-    'fileSizeBytes': fileSizeBytes,
-    'coverUrl': coverUrl,
-    'downloadUrl': downloadUrl,
-    'bitrate': bitrate,
-    'identifier': identifier,
-    'lyric': lyric,
-    'rawSearch': rawSearch,
+    AppConstants.songJsonSource: source,
+    AppConstants.songJsonSourceKey: sourceKey,
+    AppConstants.songJsonSongName: songName,
+    AppConstants.songJsonSingers: singers,
+    AppConstants.songJsonAlbum: album,
+    AppConstants.songJsonDuration: duration,
+    AppConstants.songJsonDurationS: durationS,
+    AppConstants.songJsonExt: ext,
+    AppConstants.songJsonFileSize: fileSize,
+    AppConstants.songJsonFileSizeBytes: fileSizeBytes,
+    AppConstants.songJsonCoverUrl: coverUrl,
+    AppConstants.songJsonDownloadUrl: downloadUrl,
+    AppConstants.songJsonBitrate: bitrate,
+    AppConstants.songJsonIdentifier: identifier,
+    AppConstants.songJsonLyric: lyric,
+    AppConstants.songJsonRawSearch: rawSearch,
   };
 
-  /// 格式化后的标题行，如 "歌名 - 歌手"
   String get displayTitle => '$songName - $singers';
 
-  /// 判断某个字符串字段是否有效（非null、非空、非"NULL"）
   static bool isValid(String? value) {
     return value != null &&
         value.isNotEmpty &&
-        value != 'NULL' &&
-        value != 'null';
+        value != AppConstants.sentinelNullUpper &&
+        value != AppConstants.sentinelNullLower;
   }
 }

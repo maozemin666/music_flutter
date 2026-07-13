@@ -1,5 +1,6 @@
 ﻿import 'package:flutter/material.dart';
 
+import 'constants.dart';
 import 'music_list.dart';
 import 'python_bridge.dart';
 
@@ -24,28 +25,28 @@ class MusicApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: '音乐下载器',
+      title: AppConstants.appTitle,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF1565C0),
+          seedColor: AppConstants.seedColor,
           brightness: Brightness.light,
         ),
         useMaterial3: true,
-        scaffoldBackgroundColor: Colors.white,
+        scaffoldBackgroundColor: AppConstants.colorWhite,
         appBarTheme: const AppBarTheme(
-          backgroundColor: Colors.white,
+          backgroundColor: AppConstants.colorWhite,
           elevation: 0,
           centerTitle: false,
           titleTextStyle: TextStyle(
-            color: Colors.black87,
-            fontSize: 20,
+            color: AppConstants.colorBlack87,
+            fontSize: AppConstants.appBarFontSize,
             fontWeight: FontWeight.w600,
           ),
         ),
         snackBarTheme: SnackBarThemeData(
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(AppConstants.snackBarRadius),
           ),
         ),
       ),

@@ -1,6 +1,7 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'constants.dart';
 import 'logger.dart';
 import 'music_model.dart';
 import 'python_bridge.dart';
@@ -13,16 +14,12 @@ class MusicListPage extends StatefulWidget {
   State<MusicListPage> createState() => _MusicListPageState();
 }
 
-class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserver {
-  static const TextStyle _metaTextStyle = TextStyle(
-    fontSize: 12,
-    color: Colors.grey,
-  );
-  static const _prefsKey = 'selected_sources';
-  static const _prefsKeySize = 'search_size';
-  static const _prefsKeyQuality = 'audio_quality';
-  static const _prefsKeyHistory = 'search_history';
-  static const int _maxHistoryCount = 5;
+class _MusicListPageState extends State<MusicListPage>
+    with WidgetsBindingObserver {
+  static const _prefsKey = AppConstants.prefsKeySources;
+  static const _prefsKeySize = AppConstants.prefsKeySize;
+  static const _prefsKeyQuality = AppConstants.prefsKeyQuality;
+  static const _prefsKeyHistory = AppConstants.prefsKeyHistory;
 
   final _controller = TextEditingController();
   final _searchFocusNode = FocusNode();
@@ -35,10 +32,9 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
 
   final Set<int> _selectedIds = {};
   bool _isMultiSelectMode = false;
-  final _sources = ['QQ音乐', '网易云音乐'];
   final Set<String> _selectedSources = {};
-  int _searchSize = 10;
-  String _audioQuality = 'lowest';
+  int _searchSize = AppConstants.defaultSearchSize;
+  String _audioQuality = AppConstants.defaultQuality;
   bool _prefsLoaded = false;
 
   @override
@@ -55,9 +51,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) {
-      _hideKeyboard();
-    }
+    if (state == AppLifecycleState.resumed) _hideKeyboard();
   }
 
   Future<void> _loadPrefs() async {
@@ -69,19 +63,17 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
       setState(() {
         _selectedSources.clear();
         if (savedSources != null && savedSources.isNotEmpty) {
-          _selectedSources
-              .addAll(savedSources.where((s) => _sources.contains(s)));
+          _selectedSources.addAll(
+            savedSources.where((s) => AppConstants.allSources.contains(s)),
+          );
         }
-        if (_selectedSources.isEmpty) {
-          _selectedSources.add('QQ音乐');
-        }
-        if (savedSize != null && savedSize >= 5 && savedSize <= 50) {
+        if (_selectedSources.isEmpty)
+          _selectedSources.add(AppConstants.sourceQQ);
+        if (savedSize != null && savedSize >= 5 && savedSize <= 50)
           _searchSize = savedSize;
-        }
         final savedQuality = prefs.getString(_prefsKeyQuality);
-        if (savedQuality != null && savedQuality.isNotEmpty) {
+        if (savedQuality != null && savedQuality.isNotEmpty)
           _audioQuality = savedQuality;
-        }
         _searchHistory = savedHistory;
         _prefsLoaded = true;
       });
@@ -96,8 +88,8 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
   void _addToHistory(String keyword) {
     _searchHistory.remove(keyword);
     _searchHistory.insert(0, keyword);
-    if (_searchHistory.length > _maxHistoryCount) {
-      _searchHistory = _searchHistory.sublist(0, _maxHistoryCount);
+    if (_searchHistory.length > AppConstants.maxHistoryCount) {
+      _searchHistory = _searchHistory.sublist(0, AppConstants.maxHistoryCount);
     }
     _saveHistory();
   }
@@ -122,6 +114,8 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
     super.dispose();
   }
 
+  // ======================== Build ========================
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -135,33 +129,34 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
         }
       },
       child: Scaffold(
-      appBar: AppBar(
-        title: const Text('音乐下载器'),
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
-        elevation: 0,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.settings_outlined),
-            onPressed: _openSettings,
-            tooltip: '设置',
-          ),
-        ],
+        appBar: AppBar(
+          title: const Text(AppConstants.appTitle),
+          backgroundColor: AppConstants.colorWhite,
+          surfaceTintColor: AppConstants.colorWhite,
+          elevation: 0,
+          actions: [
+            IconButton(
+              icon: const Icon(Icons.settings_outlined),
+              onPressed: _openSettings,
+              tooltip: AppConstants.labelSettings,
+            ),
+          ],
+        ),
+        body: Column(
+          children: [
+            const SizedBox(height: AppConstants.spacingM),
+            Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppConstants.paddingHorizontal,
+              ),
+              child: _buildSearchField(),
+            ),
+            const SizedBox(height: AppConstants.spacingM),
+            Expanded(child: _buildBody()),
+            if (_isMultiSelectMode) _buildBottomBar(),
+          ],
+        ),
       ),
-      body: Column(
-        children: [
-          const SizedBox(height: 8),
-          // 搜索栏
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: _buildSearchField(),
-          ),
-          const SizedBox(height: 8),
-          Expanded(child: _buildBody()),
-          if (_isMultiSelectMode) _buildBottomBar(),
-        ],
-      ),
-    ),
     );
   }
 
@@ -176,11 +171,11 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
       ),
     );
     _hideKeyboard();
-    // 设置页已自动保存，重新加载即可
     await _loadPrefs();
   }
 
   // ======================== 搜索框 ========================
+
   Widget _buildSearchField() {
     return Column(
       children: [
@@ -190,22 +185,29 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
               child: TextField(
                 controller: _controller,
                 focusNode: _searchFocusNode,
-                cursorColor: Colors.blue,
+                cursorColor: AppConstants.colorBlue,
                 textInputAction: TextInputAction.search,
                 onSubmitted: (value) => _handleSubmit(value.trim()),
                 decoration: InputDecoration(
-                  hintText: '关键词或歌单链接',
+                  hintText: AppConstants.hintSearch,
                   border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(30),
+                    borderRadius: BorderRadius.circular(
+                      AppConstants.radiusChip,
+                    ),
                     borderSide: BorderSide.none,
                   ),
                   filled: true,
-                  fillColor: Colors.grey.shade100,
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  fillColor: AppConstants.colorGrey100,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: AppConstants.paddingHorizontal,
+                    vertical: AppConstants.spacingS,
+                  ),
                   suffixIcon: _controller.text.isNotEmpty || _isSearching
                       ? IconButton(
-                          icon: const Icon(Icons.clear, size: 20),
+                          icon: const Icon(
+                            Icons.clear,
+                            size: AppConstants.iconSizeMedium,
+                          ),
                           onPressed: _clearSearch,
                         )
                       : null,
@@ -213,23 +215,29 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
                 style: const TextStyle(fontSize: 15),
               ),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: AppConstants.spacingS),
             ElevatedButton(
               onPressed: _isSearching
                   ? null
                   : () => _handleSubmit(_controller.text.trim()),
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.blue,
-                foregroundColor: Colors.white,
-                disabledBackgroundColor: Colors.blue.shade200,
+                backgroundColor: AppConstants.colorBlue,
+                foregroundColor: AppConstants.colorWhite,
+                disabledBackgroundColor: AppConstants.colorBlue200,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(30),
+                  borderRadius: BorderRadius.circular(AppConstants.radiusChip),
                 ),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: AppConstants.spacingS,
+                ),
                 textStyle: const TextStyle(fontSize: 13),
               ),
-              child: Text(_isSearching ? '搜索中...' : '立即搜索'),
+              child: Text(
+                _isSearching
+                    ? AppConstants.searchingText
+                    : AppConstants.searchNowText,
+              ),
             ),
           ],
         ),
@@ -241,10 +249,10 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
 
   Widget _buildSearchHistory() {
     return Container(
-      margin: const EdgeInsets.only(top: 4),
+      margin: const EdgeInsets.only(top: AppConstants.spacingXS),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
+        color: AppConstants.colorWhite,
+        borderRadius: BorderRadius.circular(AppConstants.radiusCard),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.08),
@@ -256,7 +264,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ..._searchHistory.map((keyword) => _buildHistoryItem(keyword)),
+          ..._searchHistory.map((kw) => _buildHistoryItem(kw)),
           const Divider(height: 0.5, thickness: 0.5),
           SizedBox(
             height: 36,
@@ -267,7 +275,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
                 textStyle: const TextStyle(fontSize: 12),
                 padding: EdgeInsets.zero,
               ),
-              child: const Text('清空历史'),
+              child: const Text(AppConstants.labelClearHistory),
             ),
           ),
         ],
@@ -280,9 +288,13 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
       height: 40,
       child: Row(
         children: [
-          const SizedBox(width: 12),
-          Icon(Icons.history, size: 16, color: Colors.grey.shade400),
-          const SizedBox(width: 8),
+          const SizedBox(width: AppConstants.spacingXL),
+          Icon(
+            Icons.history,
+            size: AppConstants.iconSizeSmall,
+            color: AppConstants.colorGrey400,
+          ),
+          const SizedBox(width: AppConstants.spacingM),
           Expanded(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
@@ -297,7 +309,10 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
                 alignment: Alignment.centerLeft,
                 child: Text(
                   keyword,
-                  style: const TextStyle(fontSize: 14, color: Colors.black87),
+                  style: const TextStyle(
+                    fontSize: 14,
+                    color: AppConstants.colorBlack87,
+                  ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -305,12 +320,16 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
             ),
           ),
           IconButton(
-            icon: Icon(Icons.close, size: 16, color: Colors.grey.shade400),
+            icon: Icon(
+              Icons.close,
+              size: AppConstants.iconSizeSmall,
+              color: AppConstants.colorGrey400,
+            ),
             onPressed: () => _removeHistoryItem(keyword),
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: AppConstants.spacingXS),
         ],
       ),
     );
@@ -322,6 +341,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
   }
 
   // ======================== Loading 弹框 ========================
+
   void _showLoadingDialog(String message) {
     showDialog(
       context: context,
@@ -333,8 +353,8 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
             margin: const EdgeInsets.symmetric(horizontal: 48),
             padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 32),
             decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
+              color: AppConstants.colorWhite,
+              borderRadius: BorderRadius.circular(AppConstants.radiusCard),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(alpha: 0.15),
@@ -347,16 +367,16 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
               mainAxisSize: MainAxisSize.min,
               children: [
                 const SizedBox(
-                  width: 36,
-                  height: 36,
+                  width: AppConstants.loadingIndicatorSize,
+                  height: AppConstants.loadingIndicatorSize,
                   child: CircularProgressIndicator(strokeWidth: 3),
                 ),
-                const SizedBox(height: 20),
+                const SizedBox(height: AppConstants.iconSizeMedium),
                 Text(
                   message,
                   style: const TextStyle(
                     fontSize: 15,
-                    color: Colors.black87,
+                    color: AppConstants.colorBlack87,
                     fontWeight: FontWeight.w500,
                   ),
                   textAlign: TextAlign.center,
@@ -370,17 +390,16 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
   }
 
   void _dismissLoadingDialog() {
-    if (mounted) {
-      Navigator.of(context, rootNavigator: true).pop();
-    }
+    if (mounted) Navigator.of(context, rootNavigator: true).pop();
   }
 
   // ======================== 搜索 ========================
+
   Future<void> _search(String keyword) async {
     _hideKeyboard();
     _addToHistory(keyword);
-    _showLoadingDialog('正在搜索...');
-    await Future.delayed(const Duration(milliseconds: 50));
+    _showLoadingDialog(AppConstants.searchingDialog);
+    await Future.delayed(AppConstants.durationDelay);
     setState(() {
       _isSearching = true;
       _errorMessage = null;
@@ -389,8 +408,12 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
     });
 
     try {
-      final response = await PythonBridge.search(keyword,
-          sources: _selectedSources.toList(), searchSize: _searchSize, quality: _audioQuality);
+      final response = await PythonBridge.search(
+        keyword,
+        sources: _selectedSources.toList(),
+        searchSize: _searchSize,
+        quality: _audioQuality,
+      );
       final allSongs = <SongInfo>[];
       for (final entry in response.entries) {
         allSongs.addAll(entry.value);
@@ -402,7 +425,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
       _dismissLoadingDialog();
       _hideKeyboard();
     } on PythonBridgeException catch (e) {
-      AppLogger.error('搜索失败', e);
+      AppLogger.error(AppConstants.logSearchFailed, e);
       _dismissLoadingDialog();
       _hideKeyboard();
       setState(() {
@@ -410,7 +433,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
         _errorMessage = _extractBrief(e.message);
       });
     } catch (e) {
-      AppLogger.error('搜索异常', e);
+      AppLogger.error(AppConstants.logSearchError, e);
       _hideKeyboard();
       setState(() {
         _isSearching = false;
@@ -438,31 +461,29 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
     final lines = raw.split('\n');
     for (var i = lines.length - 1; i >= 0; i--) {
       final line = lines[i].trim();
-      if (line.isNotEmpty && !line.startsWith('File ')) {
-        return line;
-      }
+      if (line.isNotEmpty && !line.startsWith('File ')) return line;
     }
     return raw.length > 120 ? '${raw.substring(0, 120)}...' : raw;
   }
 
   // ======================== 主体区域 ========================
+
   Widget _buildBody() {
-    if (_errorMessage != null) {
-      return _buildErrorView();
-    }
-    if (_songs.isEmpty && !_isSearching) {
-      return _buildEmptyView();
-    }
-    if (_songs.isEmpty) {
-      return const SizedBox.shrink();
-    }
+    if (_errorMessage != null) return _buildErrorView();
+    if (_songs.isEmpty && !_isSearching) return _buildEmptyView();
+    if (_songs.isEmpty) return const SizedBox.shrink();
     return ListView.separated(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppConstants.paddingHorizontal,
+        vertical: AppConstants.spacingM,
+      ),
       itemCount: _songs.length,
-      separatorBuilder: (_, __) =>
-          Divider(height: 0.5, thickness: 0.5, color: Colors.grey.shade300),
-      itemBuilder: (context, index) =>
-          _buildSongTile(_songs[index], index),
+      separatorBuilder: (_, __) => Divider(
+        height: 0.5,
+        thickness: 0.5,
+        color: AppConstants.colorGrey300,
+      ),
+      itemBuilder: (context, index) => _buildSongTile(_songs[index], index),
     );
   }
 
@@ -471,11 +492,11 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.music_note, size: 64, color: Colors.grey.shade300),
-          const SizedBox(height: 12),
+          Icon(Icons.music_note, size: 64, color: AppConstants.colorGrey300),
+          const SizedBox(height: AppConstants.spacingXL),
           Text(
-            '输入关键词或歌单链接搜索',
-            style: TextStyle(fontSize: 15, color: Colors.grey.shade500),
+            AppConstants.hintEmptySearch,
+            style: TextStyle(fontSize: 15, color: AppConstants.colorGrey500),
           ),
         ],
       ),
@@ -489,23 +510,30 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.error_outline, size: 64, color: Colors.red.shade300),
-            const SizedBox(height: 12),
-            const Text(
-              '搜索失败',
-              style: TextStyle(fontSize: 15, color: Colors.red),
+            Icon(
+              Icons.error_outline,
+              size: 64,
+              color: AppConstants.colorRed300,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppConstants.spacingXL),
+            const Text(
+              AppConstants.searchFailed,
+              style: TextStyle(fontSize: 15, color: AppConstants.colorRed),
+            ),
+            const SizedBox(height: AppConstants.spacingM),
             Text(
               _errorMessage ?? '',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: Colors.grey.shade500),
+              style: TextStyle(fontSize: 13, color: AppConstants.colorGrey500),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: AppConstants.spacingXXL),
             TextButton.icon(
               onPressed: () => _handleSubmit(_controller.text.trim()),
-              icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('重试'),
+              icon: const Icon(
+                Icons.refresh,
+                size: AppConstants.iconSizeNormal,
+              ),
+              label: const Text(AppConstants.labelRetry),
             ),
           ],
         ),
@@ -514,10 +542,9 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
   }
 
   // ======================== 歌曲条目 ========================
+
   Widget _buildSongTile(SongInfo song, int index) {
     final isSelected = _selectedIds.contains(index);
-
-    // 多选模式：显示复选框，点击切换选中
     if (_isMultiSelectMode) {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -534,14 +561,17 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
               });
             },
             side: BorderSide(
-              color: isSelected ? Colors.blue : Colors.grey.shade300,
+              color: isSelected
+                  ? AppConstants.colorBlue
+                  : AppConstants.colorGrey300,
               width: 1.5,
             ),
-            fillColor: WidgetStateProperty.resolveWith<Color>((states) {
-              if (states.contains(WidgetState.selected)) return Colors.blue;
-              return Colors.transparent;
-            }),
-            checkColor: Colors.white,
+            fillColor: WidgetStateProperty.resolveWith<Color>(
+              (states) => states.contains(WidgetState.selected)
+                  ? AppConstants.colorBlue
+                  : AppConstants.colorTransparent,
+            ),
+            checkColor: AppConstants.colorWhite,
             materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
             visualDensity: VisualDensity.compact,
           ),
@@ -549,8 +579,6 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
         ],
       );
     }
-
-    // 普通模式：无复选框，点击弹出下载菜单，长按进入多选
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () => _showSongMenu(song),
@@ -566,26 +594,25 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
 
   Widget _buildSongContent(SongInfo song) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+      padding: const EdgeInsets.symmetric(
+        vertical: AppConstants.spacingM,
+        horizontal: AppConstants.spacingXS,
+      ),
       child: Row(
         children: [
           _buildCover(song),
-          const SizedBox(width: 12),
+          const SizedBox(width: AppConstants.spacingXL),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   song.displayTitle,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.black87,
-                  ),
+                  style: AppConstants.textSongTitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: AppConstants.spacingXS),
                 _buildMetaRow(song),
               ],
             ),
@@ -604,7 +631,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
           children: [
             ListTile(
               leading: const Icon(Icons.download),
-              title: const Text('下载'),
+              title: const Text(AppConstants.labelDownload),
               subtitle: Text(song.displayTitle),
               onTap: () {
                 Navigator.pop(ctx);
@@ -613,8 +640,8 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
             ),
             ListTile(
               leading: const Icon(Icons.checklist),
-              title: const Text('多选下载'),
-              subtitle: const Text('进入多选模式'),
+              title: const Text(AppConstants.labelMultiDownload),
+              subtitle: const Text(AppConstants.labelMultiDownloadHint),
               onTap: () {
                 Navigator.pop(ctx);
                 setState(() {
@@ -625,8 +652,10 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
             ),
             ListTile(
               leading: const Icon(Icons.info_outline),
-              title: Text('歌手: ${song.singers}'),
-              subtitle: Text('专辑: ${SongInfo.isValid(song.album) ? song.album! : '未知'}'),
+              title: Text('${AppConstants.singerLabel}${song.singers}'),
+              subtitle: Text(
+                '${AppConstants.albumLabel}${SongInfo.isValid(song.album) ? song.album! : AppConstants.labelUnknown}',
+              ),
             ),
           ],
         ),
@@ -637,36 +666,35 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
   Widget _buildCover(SongInfo song) {
     final coverUrl = song.coverUrl;
     return Container(
-      width: 48,
-      height: 48,
+      width: AppConstants.coverSize,
+      height: AppConstants.coverSize,
       decoration: BoxDecoration(
-        color: Colors.grey.shade200,
-        borderRadius: BorderRadius.circular(6),
+        color: AppConstants.colorGrey200,
+        borderRadius: BorderRadius.circular(AppConstants.radiusCover),
       ),
-      child: coverUrl != null &&
-              coverUrl.isNotEmpty &&
-              coverUrl.startsWith('http')
+      child:
+          coverUrl != null && coverUrl.isNotEmpty && coverUrl.startsWith('http')
           ? ClipRRect(
-              borderRadius: BorderRadius.circular(6),
+              borderRadius: BorderRadius.circular(AppConstants.radiusCover),
               child: Image.network(
                 coverUrl,
-                width: 48,
-                height: 48,
+                width: AppConstants.coverSize,
+                height: AppConstants.coverSize,
                 fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) => Icon(
+                errorBuilder: (_, __, ___) => Icon(
                   Icons.music_note,
-                  color: Colors.blue.shade400,
-                  size: 24,
+                  color: AppConstants.colorBlue400,
+                  size: AppConstants.iconSizeLarge,
                 ),
-                loadingBuilder: (context, child, loadingProgress) {
-                  if (loadingProgress == null) return child;
+                loadingBuilder: (_, child, progress) {
+                  if (progress == null) return child;
                   return Center(
                     child: SizedBox(
-                      width: 18,
-                      height: 18,
+                      width: AppConstants.loadingIndicatorSmall,
+                      height: AppConstants.loadingIndicatorSmall,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: Colors.blue.shade300,
+                        color: AppConstants.colorBlue300,
                       ),
                     ),
                   );
@@ -675,73 +703,66 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
             )
           : Icon(
               Icons.music_note,
-              color: Colors.blue.shade400,
-              size: 24,
+              color: AppConstants.colorBlue400,
+              size: AppConstants.iconSizeLarge,
             ),
     );
   }
 
   Widget _buildMetaRow(SongInfo song) {
     final List<Widget> children = [];
-
-    if (SongInfo.isValid(song.album)) {
-      children.add(Text(song.album!, style: _metaTextStyle));
-    }
-    if (SongInfo.isValid(song.ext)) {
-      if (children.isNotEmpty) {
-        children.add(const Text(' · ', style: _metaTextStyle));
-      }
-      children.add(Text(song.ext!, style: _metaTextStyle));
-    }
-    if (SongInfo.isValid(song.fileSize)) {
-      if (children.isNotEmpty) {
-        children.add(const Text(' · ', style: _metaTextStyle));
-      }
-      children.add(Text(song.fileSize!, style: _metaTextStyle));
-    }
-    if (SongInfo.isValid(song.duration)) {
-      if (children.isNotEmpty) {
-        children.add(const Text(' · ', style: _metaTextStyle));
-      }
-      children.add(Text(song.duration!, style: _metaTextStyle));
-    }
-    if (SongInfo.isValid(song.source)) {
-      if (children.isNotEmpty) {
-        children.add(const Text(' ', style: _metaTextStyle));
-      }
-      children.add(
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-          decoration: BoxDecoration(
-            color: Colors.blue.shade50,
-            borderRadius: BorderRadius.circular(3),
-          ),
-          child: Text(
-            song.source!,
-            style: TextStyle(
-              fontSize: 9,
-              color: Colors.blue.shade700,
-              fontWeight: FontWeight.w500,
+    void _addItem(String? value, {bool isTag = false}) {
+      if (!SongInfo.isValid(value)) return;
+      if (children.isNotEmpty)
+        children.add(Text(isTag ? ' ' : ' · ', style: AppConstants.textMeta));
+      if (isTag) {
+        children.add(
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppConstants.spacingXS,
+              vertical: 1,
+            ),
+            decoration: BoxDecoration(
+              color: AppConstants.colorBlue50,
+              borderRadius: BorderRadius.circular(3),
+            ),
+            child: Text(
+              value!,
+              style: TextStyle(
+                fontSize: 9,
+                color: AppConstants.colorBlue700,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
-        ),
-      );
+        );
+      } else {
+        children.add(Text(value!, style: AppConstants.textMeta));
+      }
     }
 
+    _addItem(song.album);
+    _addItem(song.ext);
+    _addItem(song.fileSize);
+    _addItem(song.duration);
+    _addItem(song.source, isTag: true);
     if (children.isEmpty) return const SizedBox.shrink();
     return Wrap(spacing: 2, runSpacing: 2, children: children);
   }
 
   // ======================== 底部批量操作栏 ========================
+
   Widget _buildBottomBar() {
     final selectedCount = _selectedIds.length;
     final allSelected = selectedCount == _songs.length;
-
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppConstants.paddingHorizontal,
+        vertical: AppConstants.spacingM,
+      ),
       decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border(top: BorderSide(color: Colors.grey.shade200)),
+        color: AppConstants.colorWhite,
+        border: Border(top: BorderSide(color: AppConstants.colorGrey200)),
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.05),
@@ -760,8 +781,8 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
                   _selectedIds.clear();
                 });
               },
-              icon: const Icon(Icons.close, size: 18),
-              label: const Text('取消'),
+              icon: const Icon(Icons.close, size: AppConstants.iconSizeNormal),
+              label: const Text(AppConstants.labelCancel),
               style: TextButton.styleFrom(foregroundColor: Colors.grey),
             ),
             GestureDetector(
@@ -770,50 +791,59 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
                   if (allSelected) {
                     _selectedIds.clear();
                   } else {
-                    for (var i = 0; i < _songs.length; i++) {
-                      _selectedIds.add(i);
-                    }
+                    for (var i = 0; i < _songs.length; i++) _selectedIds.add(i);
                   }
                 });
               },
               child: Text(
-                allSelected ? '取消全选' : '全选',
+                allSelected
+                    ? AppConstants.labelDeselectAll
+                    : AppConstants.labelSelectAll,
                 style: TextStyle(
                   fontSize: 14,
-                  color: Colors.blue.shade700,
+                  color: AppConstants.colorBlue700,
                 ),
               ),
             ),
             const Spacer(),
             Text(
-              '已选 $selectedCount 首',
+              AppConstants.selectedCount(selectedCount),
               style: const TextStyle(fontSize: 13, color: Colors.grey),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: AppConstants.spacingXL),
             ElevatedButton.icon(
               onPressed: selectedCount > 0 && !_isDownloading
                   ? () => _batchDownload()
                   : null,
               icon: _isDownloading
                   ? const SizedBox(
-                      width: 16,
-                      height: 16,
+                      width: AppConstants.iconSizeSmall,
+                      height: AppConstants.iconSizeSmall,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: Colors.white,
+                        color: AppConstants.colorWhite,
                       ),
                     )
-                  : const Icon(Icons.download, size: 18),
-              label: Text(_isDownloading ? '下载中...' : '下载选中'),
+                  : const Icon(
+                      Icons.download,
+                      size: AppConstants.iconSizeNormal,
+                    ),
+              label: Text(
+                _isDownloading
+                    ? AppConstants.downloadingText
+                    : AppConstants.downloadSelected,
+              ),
               style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.blue,
-                foregroundColor: Colors.white,
-                disabledBackgroundColor: Colors.blue.shade200,
+                backgroundColor: AppConstants.colorBlue,
+                foregroundColor: AppConstants.colorWhite,
+                disabledBackgroundColor: AppConstants.colorBlue200,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(AppConstants.radiusBtn),
                 ),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppConstants.spacingXXL,
+                  vertical: AppConstants.spacingM,
+                ),
                 textStyle: const TextStyle(fontSize: 13),
               ),
             ),
@@ -824,87 +854,74 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
   }
 
   // ======================== 下载逻辑 ========================
+
   Future<void> _downloadSong(SongInfo song) async {
-    _showLoadingDialog('正在下载...');
-    await Future.delayed(const Duration(milliseconds: 50));
+    _showLoadingDialog(AppConstants.downloadingDialog);
+    await Future.delayed(AppConstants.durationDelay);
     try {
       final result = await PythonBridge.download(song, quality: _audioQuality);
       _dismissLoadingDialog();
       if (!mounted) return;
-      if (result.isOk) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('下载完成: ${result.savePath ?? ""}'),
-            backgroundColor: Colors.green,
-          ),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('下载失败: ${result.error ?? "未知错误"}'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    } catch (e) {
-      AppLogger.error('下载异常', e);
-      _dismissLoadingDialog();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('下载异常: $e'),
-          backgroundColor: Colors.red,
-        ),
+      _showSnackBar(
+        result.isOk
+            ? AppConstants.downloadComplete(result.savePath)
+            : AppConstants.downloadFailed(result.error),
+        result.isOk ? AppConstants.colorGreen : AppConstants.colorRed,
       );
+    } catch (e) {
+      AppLogger.error(AppConstants.logDownloadError, e);
+      _dismissLoadingDialog();
+      if (mounted)
+        _showSnackBar(AppConstants.downloadException(e), AppConstants.colorRed);
     }
   }
 
   Future<void> _batchDownload() async {
     if (_selectedIds.isEmpty) return;
-
-    final selectedSongs =
-        _selectedIds.map((i) => _songs[i]).toList();
-
-    _showLoadingDialog('正在下载 ${selectedSongs.length} 首...');
-    await Future.delayed(const Duration(milliseconds: 50));
+    final selectedSongs = _selectedIds.map((i) => _songs[i]).toList();
+    _showLoadingDialog(AppConstants.downloadingCount(selectedSongs.length));
+    await Future.delayed(AppConstants.durationDelay);
     setState(() => _isDownloading = true);
-
     try {
-      final result = await PythonBridge.batchDownload(selectedSongs, quality: _audioQuality);
+      final result = await PythonBridge.batchDownload(
+        selectedSongs,
+        quality: _audioQuality,
+      );
       _dismissLoadingDialog();
       if (!mounted) return;
       setState(() => _isDownloading = false);
-
-      final failed =
-          result.results.where((r) => !r.isOk).toList();
+      final failed = result.results.where((r) => !r.isOk).toList();
       if (failed.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('下载完成！成功 ${result.okCount}/${result.totalCount} 首'),
-            backgroundColor: Colors.green,
-          ),
+        _showSnackBar(
+          AppConstants.batchSuccess(result.okCount, result.totalCount),
+          AppConstants.colorGreen,
         );
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-                '下载完成：成功 ${result.okCount} 首，失败 ${failed.length} 首'),
-            backgroundColor: Colors.orange,
-            duration: const Duration(seconds: 3),
-          ),
+        _showSnackBar(
+          AppConstants.batchPartial(result.okCount, failed.length),
+          AppConstants.colorOrange,
+          long: true,
         );
       }
     } catch (e) {
-      AppLogger.error('批量下载异常', e);
+      AppLogger.error(AppConstants.logBatchDownloadError, e);
       _dismissLoadingDialog();
-      if (!mounted) return;
-      setState(() => _isDownloading = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('批量下载异常: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
+      if (mounted) {
+        setState(() => _isDownloading = false);
+        _showSnackBar(AppConstants.batchException(e), AppConstants.colorRed);
+      }
     }
+  }
+
+  void _showSnackBar(String message, Color color, {bool long = false}) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: color,
+        duration: long
+            ? AppConstants.durationSnackBarLong
+            : AppConstants.durationSnackBar,
+      ),
+    );
   }
 }

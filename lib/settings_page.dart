@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'constants.dart';
 import 'python_bridge.dart';
 import 'logger.dart';
 
@@ -23,16 +24,24 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  static const _prefsKeySources = 'selected_sources';
-  static const _prefsKeySize = 'search_size';
-  static const _prefsKeyDir = 'download_dir';
-  static const _prefsKeyQuality = 'audio_quality';
-
-  static const _allSources = ['QQ音乐', '网易云音乐'];
+  static const _qualityItems = [
+    DropdownMenuItem(
+      value: AppConstants.qualityLowest,
+      child: Text(AppConstants.labelLowQuality),
+    ),
+    DropdownMenuItem(
+      value: AppConstants.qualityStandard,
+      child: Text(AppConstants.labelStandardQuality),
+    ),
+    DropdownMenuItem(
+      value: AppConstants.qualityHigh,
+      child: Text(AppConstants.labelHighQuality),
+    ),
+  ];
 
   late Set<String> _selectedSources;
   late int _searchSize;
-  String _audioQuality = 'standard';
+  String _audioQuality = AppConstants.qualityStandard;
   String _downloadDir = '';
   bool _loadingDir = true;
   String _dlVersion = '';
@@ -65,7 +74,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _loadDownloadDir() async {
     final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString(_prefsKeyDir);
+    final saved = prefs.getString(AppConstants.prefsKeyDir);
     try {
       final current = saved ?? await PythonBridge.getDownloadDir();
       if (mounted) {
@@ -75,7 +84,7 @@ class _SettingsPageState extends State<SettingsPage> {
         });
       }
     } catch (_) {
-      AppLogger.error('加载下载目录失败');
+      AppLogger.error(AppConstants.logLoadDirFailed);
       if (mounted) {
         setState(() {
           _downloadDir = saved ?? '';
@@ -87,17 +96,20 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _saveSources() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_prefsKeySources, _selectedSources.toList());
+    await prefs.setStringList(
+      AppConstants.prefsKeySources,
+      _selectedSources.toList(),
+    );
   }
 
   Future<void> _saveSize(int v) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(_prefsKeySize, v);
+    await prefs.setInt(AppConstants.prefsKeySize, v);
   }
 
   Future<void> _saveQuality(String v) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_prefsKeyQuality, v);
+    await prefs.setString(AppConstants.prefsKeyQuality, v);
   }
 
   Future<void> _browseDownloadDir() async {
@@ -107,13 +119,16 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       await PythonBridge.setDownloadDir(result);
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(_prefsKeyDir, result);
+      await prefs.setString(AppConstants.prefsKeyDir, result);
       setState(() => _downloadDir = result);
     } on PythonBridgeException catch (e) {
-      AppLogger.error('设置下载目录失败', e);
+      AppLogger.error(AppConstants.logSetDirFailed, e);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('设置失败: ${e.message}'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text(AppConstants.settingsFailed(e.message)),
+            backgroundColor: AppConstants.colorRed,
+          ),
         );
       }
     }
@@ -128,33 +143,34 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('设置'),
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
+        title: const Text(AppConstants.labelSettings),
+        backgroundColor: AppConstants.colorWhite,
+        surfaceTintColor: AppConstants.colorWhite,
         elevation: 0,
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(AppConstants.paddingPage),
         children: [
-          // 音乐源选择
           _buildSection(
-            title: '音乐源',
+            title: AppConstants.sectionMusicSource,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  '选择启用的音乐源（至少选一个）',
-                  style: TextStyle(fontSize: 13, color: Colors.grey),
+                  AppConstants.hintSourceSelect,
+                  style: AppConstants.textHint,
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: AppConstants.spacingL),
                 SizedBox(
-                  height: 32,
+                  height: AppConstants.chipHeight,
                   child: ListView(
                     scrollDirection: Axis.horizontal,
-                    children: _allSources.map((source) {
+                    children: AppConstants.allSources.map((source) {
                       final isSelected = _selectedSources.contains(source);
                       return Padding(
-                        padding: const EdgeInsets.only(right: 8),
+                        padding: const EdgeInsets.only(
+                          right: AppConstants.spacingM,
+                        ),
                         child: ChoiceChip(
                           label: Text(source),
                           selected: isSelected,
@@ -162,20 +178,18 @@ class _SettingsPageState extends State<SettingsPage> {
                             setState(() {
                               if (selected) {
                                 _selectedSources.add(source);
-                              } else {
-                                if (_selectedSources.length > 1) {
-                                  _selectedSources.remove(source);
-                                }
+                              } else if (_selectedSources.length > 1) {
+                                _selectedSources.remove(source);
                               }
                             });
                             _saveSources();
                           },
-                          selectedColor: Colors.blue.shade100,
-                          backgroundColor: Colors.grey.shade200,
+                          selectedColor: AppConstants.colorBlue100,
+                          backgroundColor: AppConstants.colorGrey200,
                           labelStyle: TextStyle(
                             color: isSelected
-                                ? Colors.blue.shade900
-                                : Colors.black87,
+                                ? AppConstants.colorBlue900
+                                : AppConstants.colorBlack87,
                           ),
                           visualDensity: VisualDensity.compact,
                           materialTapTargetSize:
@@ -188,28 +202,22 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
           ),
-          const SizedBox(height: 24),
-          // 音质偏好
+          const SizedBox(height: AppConstants.spacingSection),
           _buildSection(
-            title: '音质偏好',
+            title: AppConstants.sectionQuality,
             child: Row(
               children: [
-                const Text('下载音质', style: TextStyle(fontSize: 15)),
+                const Text(
+                  AppConstants.labelDownloadQuality,
+                  style: AppConstants.textLabel,
+                ),
                 const Spacer(),
                 DropdownButtonHideUnderline(
                   child: DropdownButton<String>(
                     value: _audioQuality,
                     isDense: true,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      color: Colors.black87,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: 'lowest', child: Text('低音质')),
-                      DropdownMenuItem(value: 'standard', child: Text('标准音质')),
-                      DropdownMenuItem(value: 'high', child: Text('高音质')),
-                    ],
+                    style: AppConstants.textDropdown,
+                    items: _qualityItems,
                     onChanged: (v) {
                       if (v != null) {
                         setState(() => _audioQuality = v);
@@ -221,31 +229,29 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
           ),
-          const SizedBox(height: 24),
-          // 搜索数量
+          const SizedBox(height: AppConstants.spacingSection),
           _buildSection(
-            title: '搜索数量',
+            title: AppConstants.sectionSearchSize,
             child: Row(
               children: [
-                const Text('每源显示', style: TextStyle(fontSize: 15)),
+                const Text(
+                  AppConstants.labelPerSource,
+                  style: AppConstants.textLabel,
+                ),
                 const Spacer(),
                 DropdownButtonHideUnderline(
                   child: DropdownButton<int>(
                     value: _searchSize,
                     isDense: true,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      color: Colors.black87,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    items: const [
-                      DropdownMenuItem(value: 5, child: Text('5 条')),
-                      DropdownMenuItem(value: 10, child: Text('10 条')),
-                      DropdownMenuItem(value: 15, child: Text('15 条')),
-                      DropdownMenuItem(value: 20, child: Text('20 条')),
-                      DropdownMenuItem(value: 50, child: Text('50 条')),
-                      DropdownMenuItem(value: 100, child: Text('100 条')),
-                    ],
+                    style: AppConstants.textDropdown,
+                    items: AppConstants.searchSizeOptions
+                        .map(
+                          (n) => DropdownMenuItem(
+                            value: n,
+                            child: Text(AppConstants.sizeOption(n)),
+                          ),
+                        )
+                        .toList(),
                     onChanged: (v) {
                       if (v != null) {
                         setState(() => _searchSize = v);
@@ -257,10 +263,9 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
           ),
-          const SizedBox(height: 24),
-          // 下载目录
+          const SizedBox(height: AppConstants.spacingSection),
           _buildSection(
-            title: '下载目录',
+            title: AppConstants.sectionDownloadDir,
             child: _loadingDir
                 ? const Center(child: CircularProgressIndicator())
                 : Column(
@@ -268,31 +273,35 @@ class _SettingsPageState extends State<SettingsPage> {
                     children: [
                       Text(
                         _downloadDir,
-                        style:
-                            const TextStyle(fontSize: 13, color: Colors.grey),
+                        style: AppConstants.textHint,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(height: 8),
+                      const SizedBox(height: AppConstants.spacingM),
                       ElevatedButton.icon(
                         onPressed: _browseDownloadDir,
-                        icon: const Icon(Icons.folder_open, size: 18),
-                        label: const Text('浏览'),
+                        icon: const Icon(
+                          Icons.folder_open,
+                          size: AppConstants.iconSizeNormal,
+                        ),
+                        label: const Text(AppConstants.labelBrowse),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.blue,
-                          foregroundColor: Colors.white,
+                          backgroundColor: AppConstants.colorBlue,
+                          foregroundColor: AppConstants.colorWhite,
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 10),
+                            horizontal: AppConstants.spacingXXL,
+                            vertical: AppConstants.spacingL,
+                          ),
                         ),
                       ),
                     ],
                   ),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: AppConstants.spacingSection),
           Center(
             child: Text(
               'v$_appVersion  |  Supported by musicdl v$_dlVersion',
-              style: const TextStyle(fontSize: 13, color: Colors.grey),
+              style: AppConstants.textHint,
             ),
           ),
         ],
@@ -302,23 +311,17 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _buildSection({required String title, required Widget child}) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(AppConstants.paddingCard),
       decoration: BoxDecoration(
-        color: Colors.grey.shade50,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade200),
+        color: AppConstants.colorGrey50,
+        borderRadius: BorderRadius.circular(AppConstants.radiusCard),
+        border: Border.all(color: AppConstants.colorGrey200),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 12),
+          Text(title, style: AppConstants.textSectionTitle),
+          const SizedBox(height: AppConstants.spacingXL),
           child,
         ],
       ),
