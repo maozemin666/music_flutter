@@ -189,7 +189,10 @@ class MainActivity : FlutterActivity() {
     private fun moveToMediaStore(cachePath: String): String {
         if (cachePath.isEmpty()) return cachePath
         val cacheFile = File(cachePath)
-        if (!cacheFile.exists()) return cachePath
+        if (!cacheFile.exists()) {
+            Log.w(TAG, "MediaStore: file not found: $cachePath")
+            return cachePath
+        }
 
         val displayName = cacheFile.name
         val isLrc = displayName.endsWith(".lrc")
@@ -231,7 +234,9 @@ class MainActivity : FlutterActivity() {
             val obj = JSONObject(jsonStr)
             if (obj.optString("status") == RESPONSE_OK) {
                 obj.optString("savePath", "").takeIf { it.isNotEmpty() }?.let { obj.put("savePath", moveToMediaStore(it)) }
-                obj.optString("lrcPath", "").takeIf { it.isNotEmpty() }?.let { obj.put("lrcPath", moveToMediaStore(it)) }
+                obj.optString("lrcPath", "").takeIf { it.isNotEmpty() }?.also { Log.i(TAG, "Processing LRC: $it") }?.let { obj.put("lrcPath", moveToMediaStore(it)) }
+            } else {
+                Log.w(TAG, "Download failed: $jsonStr")
             }
             return obj.toString()
         } catch (e: Exception) { return jsonStr }

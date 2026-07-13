@@ -549,10 +549,10 @@ def download(song_json, quality='lowest'):
                     song_info = downloaded[0]
                     save_path = getattr(song_info, "save_path", "")
                     if save_path and os.path.exists(save_path) and _is_audio_file(save_path):
-                        return json.dumps(
-                            {"status": "ok", "savePath": save_path},
-                            ensure_ascii=False,
-                        )
+                        lrc_path = _save_lyric_file(save_path, data.get(_JSON_KEY_LYRIC))
+                        result = {_JSON_KEY_STATUS: _JSON_KEY_OK, _JSON_KEY_SAVE_PATH: save_path}
+                        if lrc_path: result[_JSON_KEY_LRC_PATH] = lrc_path
+                        return json.dumps(result, ensure_ascii=False)
                     # 下载成功但内容非音频 → 删掉重试
                     if save_path and os.path.exists(save_path):
                         os.remove(save_path)
@@ -597,10 +597,10 @@ def download(song_json, quality='lowest'):
                     ensure_ascii=False,
                 )
 
-        return json.dumps(
-            {"status": "ok", "savePath": save_path},
-            ensure_ascii=False,
-        )
+        lrc_path = _save_lyric_file(save_path, getattr(song_info, 'lyric', ''))
+        result = {_JSON_KEY_STATUS: _JSON_KEY_OK, _JSON_KEY_SAVE_PATH: save_path}
+        if lrc_path: result[_JSON_KEY_LRC_PATH] = lrc_path
+        return json.dumps(result, ensure_ascii=False)
     except Exception as exc:
         return json.dumps(
             {"error": str(exc), "traceback": traceback.format_exc()},
@@ -622,6 +622,20 @@ def _build_save_path(work_dir, song_name, singers, album, identifier, ext):
     base = '-'.join(parts) if parts else 'unknown'
     ext_clean = str(ext).removeprefix('.') if ext else 'mp3'
     return os.path.join(str(work_dir), f"{base}.{ext_clean}")
+
+
+def _save_lyric_file(audio_path, lyric_text):
+    """保存歌词为同名 .lrc 文件，返回路径或 None。"""
+    _NIL = {'NULL', 'null', 'None', 'none', ''}
+    if not lyric_text or str(lyric_text).strip() in _NIL:
+        return None
+    lrc_path = os.path.splitext(audio_path)[0] + '.lrc'
+    try:
+        with open(lrc_path, 'w', encoding='utf-8') as f:
+            f.write(str(lyric_text))
+        return lrc_path
+    except Exception:
+        return None
 
 
 def _supplement_lyric(src_client, search_result, song_info):
