@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 
 import 'music_model.dart';
+import 'logger.dart';
 
 /// 搜索响应，key 为音乐源名称，value 为该源的歌曲列表.
 typedef SearchResponse = Map<String, List<SongInfo>>;
@@ -107,6 +108,7 @@ class PythonBridge {
     } on PythonBridgeException {
       rethrow;
     } catch (e) {
+      AppLogger.error('搜索桥接异常', e);
       throw PythonBridgeException('Failed to search: $e');
     }
   }
@@ -139,6 +141,7 @@ class PythonBridge {
     } on PythonBridgeException {
       rethrow;
     } catch (e) {
+      AppLogger.error('下载桥接异常', e);
       throw PythonBridgeException('Failed to download: $e');
     }
   }
@@ -209,6 +212,7 @@ class PythonBridge {
     } on PythonBridgeException {
       rethrow;
     } catch (e) {
+      AppLogger.error('批量下载桥接异常', e);
       throw PythonBridgeException('Failed to batch download: $e');
     }
   }

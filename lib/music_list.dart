@@ -1,6 +1,7 @@
 ﻿import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'logger.dart';
 import 'music_model.dart';
 import 'python_bridge.dart';
 import 'settings_page.dart';
@@ -277,6 +278,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
       _dismissLoadingDialog();
       _hideKeyboard();
     } on PythonBridgeException catch (e) {
+      AppLogger.error('搜索失败', e);
       _dismissLoadingDialog();
       _hideKeyboard();
       setState(() {
@@ -284,7 +286,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
         _errorMessage = _extractBrief(e.message);
       });
     } catch (e) {
-      _dismissLoadingDialog();
+      AppLogger.error('搜索异常', e);
       _hideKeyboard();
       setState(() {
         _isSearching = false;
@@ -721,6 +723,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
         );
       }
     } catch (e) {
+      AppLogger.error('下载异常', e);
       _dismissLoadingDialog();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -768,6 +771,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
         );
       }
     } catch (e) {
+      AppLogger.error('批量下载异常', e);
       _dismissLoadingDialog();
       if (!mounted) return;
       setState(() => _isDownloading = false);

@@ -3,6 +3,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'python_bridge.dart';
+import 'logger.dart';
 
 /// 设置页面：音乐源选择 + 搜索数量配置 + 下载目录
 class SettingsPage extends StatefulWidget {
@@ -56,6 +57,7 @@ class _SettingsPageState extends State<SettingsPage> {
         });
       }
     } catch (_) {
+      AppLogger.error('加载下载目录失败');
       if (mounted) {
         setState(() {
           _downloadDir = saved ?? '';
@@ -90,6 +92,7 @@ class _SettingsPageState extends State<SettingsPage> {
       await prefs.setString(_prefsKeyDir, result);
       setState(() => _downloadDir = result);
     } on PythonBridgeException catch (e) {
+      AppLogger.error('设置下载目录失败', e);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('设置失败: ${e.message}'), backgroundColor: Colors.red),
