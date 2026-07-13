@@ -21,12 +21,17 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
   static const _prefsKey = 'selected_sources';
   static const _prefsKeySize = 'search_size';
   static const _prefsKeyQuality = 'audio_quality';
+  static const _prefsKeyHistory = 'search_history';
+  static const int _maxHistoryCount = 5;
 
   final _controller = TextEditingController();
+  final _searchFocusNode = FocusNode();
   List<SongInfo> _songs = [];
   bool _isSearching = false;
   bool _isDownloading = false;
   String? _errorMessage;
+  List<String> _searchHistory = [];
+  bool _isSearchFocused = false;
 
   final Set<int> _selectedIds = {};
   bool _isMultiSelectMode = false;
@@ -40,6 +45,11 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _searchFocusNode.addListener(() {
+      if (_searchFocusNode.hasFocus != _isSearchFocused) {
+        setState(() => _isSearchFocused = _searchFocusNode.hasFocus);
+      }
+    });
     _loadPrefs();
   }
 
@@ -54,6 +64,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
     final prefs = await SharedPreferences.getInstance();
     final savedSources = prefs.getStringList(_prefsKey);
     final savedSize = prefs.getInt(_prefsKeySize);
+    final savedHistory = prefs.getStringList(_prefsKeyHistory) ?? <String>[];
     if (mounted) {
       setState(() {
         _selectedSources.clear();
@@ -71,14 +82,42 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
         if (savedQuality != null && savedQuality.isNotEmpty) {
           _audioQuality = savedQuality;
         }
+        _searchHistory = savedHistory;
         _prefsLoaded = true;
       });
     }
   }
 
+  Future<void> _saveHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_prefsKeyHistory, _searchHistory);
+  }
+
+  void _addToHistory(String keyword) {
+    _searchHistory.remove(keyword);
+    _searchHistory.insert(0, keyword);
+    if (_searchHistory.length > _maxHistoryCount) {
+      _searchHistory = _searchHistory.sublist(0, _maxHistoryCount);
+    }
+    _saveHistory();
+  }
+
+  void _removeHistoryItem(String keyword) {
+    _searchHistory.remove(keyword);
+    _saveHistory();
+    setState(() {});
+  }
+
+  void _clearHistory() {
+    _searchHistory.clear();
+    _saveHistory();
+    setState(() {});
+  }
+
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _searchFocusNode.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -143,53 +182,137 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
 
   // ======================== 搜索框 ========================
   Widget _buildSearchField() {
-    return Row(
+    return Column(
       children: [
-        Expanded(
-          child: TextField(
-            controller: _controller,
-            cursorColor: Colors.blue,
-            textInputAction: TextInputAction.search,
-            onSubmitted: (value) => _handleSubmit(value.trim()),
-            decoration: InputDecoration(
-              hintText: '关键词或歌单链接',
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(30),
-                borderSide: BorderSide.none,
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _controller,
+                focusNode: _searchFocusNode,
+                cursorColor: Colors.blue,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (value) => _handleSubmit(value.trim()),
+                decoration: InputDecoration(
+                  hintText: '关键词或歌单链接',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(30),
+                    borderSide: BorderSide.none,
+                  ),
+                  filled: true,
+                  fillColor: Colors.grey.shade100,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  suffixIcon: _controller.text.isNotEmpty || _isSearching
+                      ? IconButton(
+                          icon: const Icon(Icons.clear, size: 20),
+                          onPressed: _clearSearch,
+                        )
+                      : null,
+                ),
+                style: const TextStyle(fontSize: 15),
               ),
-              filled: true,
-              fillColor: Colors.grey.shade100,
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              suffixIcon: _controller.text.isNotEmpty || _isSearching
-                  ? IconButton(
-                      icon: const Icon(Icons.clear, size: 20),
-                      onPressed: _clearSearch,
-                    )
-                  : null,
             ),
-            style: const TextStyle(fontSize: 15),
-          ),
-        ),
-        const SizedBox(width: 6),
-        ElevatedButton(
-          onPressed: _isSearching
-              ? null
-              : () => _handleSubmit(_controller.text.trim()),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.blue,
-            foregroundColor: Colors.white,
-            disabledBackgroundColor: Colors.blue.shade200,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(30),
+            const SizedBox(width: 6),
+            ElevatedButton(
+              onPressed: _isSearching
+                  ? null
+                  : () => _handleSubmit(_controller.text.trim()),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.blue,
+                foregroundColor: Colors.white,
+                disabledBackgroundColor: Colors.blue.shade200,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(30),
+                ),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                textStyle: const TextStyle(fontSize: 13),
+              ),
+              child: Text(_isSearching ? '搜索中...' : '立即搜索'),
             ),
-            padding:
-                const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-            textStyle: const TextStyle(fontSize: 13),
-          ),
-          child: Text(_isSearching ? '搜索中...' : '立即搜索'),
+          ],
         ),
+        if (_isSearchFocused && _searchHistory.isNotEmpty)
+          _buildSearchHistory(),
       ],
+    );
+  }
+
+  Widget _buildSearchHistory() {
+    return Container(
+      margin: const EdgeInsets.only(top: 4),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.08),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ..._searchHistory.map((keyword) => _buildHistoryItem(keyword)),
+          const Divider(height: 0.5, thickness: 0.5),
+          SizedBox(
+            height: 36,
+            child: TextButton(
+              onPressed: _clearHistory,
+              style: TextButton.styleFrom(
+                foregroundColor: Colors.grey,
+                textStyle: const TextStyle(fontSize: 12),
+                padding: EdgeInsets.zero,
+              ),
+              child: const Text('清空历史'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHistoryItem(String keyword) {
+    return SizedBox(
+      height: 40,
+      child: Row(
+        children: [
+          const SizedBox(width: 12),
+          Icon(Icons.history, size: 16, color: Colors.grey.shade400),
+          const SizedBox(width: 8),
+          Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {
+                _controller.text = keyword;
+                _controller.selection = TextSelection.fromPosition(
+                  TextPosition(offset: keyword.length),
+                );
+                _handleSubmit(keyword);
+              },
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  keyword,
+                  style: const TextStyle(fontSize: 14, color: Colors.black87),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            icon: Icon(Icons.close, size: 16, color: Colors.grey.shade400),
+            onPressed: () => _removeHistoryItem(keyword),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          ),
+          const SizedBox(width: 4),
+        ],
+      ),
     );
   }
 
@@ -255,6 +378,7 @@ class _MusicListPageState extends State<MusicListPage> with WidgetsBindingObserv
   // ======================== 搜索 ========================
   Future<void> _search(String keyword) async {
     _hideKeyboard();
+    _addToHistory(keyword);
     _showLoadingDialog('正在搜索...');
     await Future.delayed(const Duration(milliseconds: 50));
     setState(() {
