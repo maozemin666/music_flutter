@@ -1,4 +1,5 @@
 ﻿import 'package:flutter/material.dart';
+import 'package:music_downloader/logger.dart';
 
 import 'constants.dart';
 import 'music_list.dart';
@@ -13,9 +14,9 @@ void main() async {
 Future<void> _checkVersion() async {
   try {
     final version = await PythonBridge.getVersion();
-    debugPrint('musicdl version: $version');
+    AppLogger.info('musicdl version: $version');
   } catch (e) {
-    debugPrint('musicdl check failed: $e');
+    AppLogger.error('musicdl check failed: $e');
   }
 }
 

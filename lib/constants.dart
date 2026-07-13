@@ -216,6 +216,7 @@ class AppConstants {
   static const logBatchDownloadBridgeError = '批量下载桥接异常';
   static const logSetDirFailed = '设置下载目录失败';
   static const logLoadDirFailed = '加载下载目录失败';
+  static const logDirNotWritable = '目录不可写';
 
   // ---- UI 尺寸 ----
   static const double paddingPage = 16;

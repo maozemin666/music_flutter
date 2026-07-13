@@ -6,7 +6,6 @@ import 'constants.dart';
 import 'python_bridge.dart';
 import 'logger.dart';
 
-/// 设置页面：音乐源选择 + 搜索数量配置 + 下载目录
 class SettingsPage extends StatefulWidget {
   final Set<String> selectedSources;
   final int searchSize;
@@ -25,18 +24,9 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   static const _qualityItems = [
-    DropdownMenuItem(
-      value: AppConstants.qualityLowest,
-      child: Text(AppConstants.labelLowQuality),
-    ),
-    DropdownMenuItem(
-      value: AppConstants.qualityStandard,
-      child: Text(AppConstants.labelStandardQuality),
-    ),
-    DropdownMenuItem(
-      value: AppConstants.qualityHigh,
-      child: Text(AppConstants.labelHighQuality),
-    ),
+    DropdownMenuItem(value: AppConstants.qualityLowest, child: Text(AppConstants.labelLowQuality)),
+    DropdownMenuItem(value: AppConstants.qualityStandard, child: Text(AppConstants.labelStandardQuality)),
+    DropdownMenuItem(value: AppConstants.qualityHigh, child: Text(AppConstants.labelHighQuality)),
   ];
 
   late Set<String> _selectedSources;
@@ -77,29 +67,16 @@ class _SettingsPageState extends State<SettingsPage> {
     final saved = prefs.getString(AppConstants.prefsKeyDir);
     try {
       final current = saved ?? await PythonBridge.getDownloadDir();
-      if (mounted) {
-        setState(() {
-          _downloadDir = current;
-          _loadingDir = false;
-        });
-      }
+      if (mounted) setState(() { _downloadDir = current; _loadingDir = false; });
     } catch (_) {
       AppLogger.error(AppConstants.logLoadDirFailed);
-      if (mounted) {
-        setState(() {
-          _downloadDir = saved ?? '';
-          _loadingDir = false;
-        });
-      }
+      if (mounted) setState(() { _downloadDir = saved ?? ''; _loadingDir = false; });
     }
   }
 
   Future<void> _saveSources() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(
-      AppConstants.prefsKeySources,
-      _selectedSources.toList(),
-    );
+    await prefs.setStringList(AppConstants.prefsKeySources, _selectedSources.toList());
   }
 
   Future<void> _saveSize(int v) async {
@@ -125,18 +102,10 @@ class _SettingsPageState extends State<SettingsPage> {
       AppLogger.error(AppConstants.logSetDirFailed, e);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(AppConstants.settingsFailed(e.message)),
-            backgroundColor: AppConstants.colorRed,
-          ),
+          SnackBar(content: Text(AppConstants.settingsFailed(e.message)), backgroundColor: AppConstants.colorRed),
         );
       }
     }
-  }
-
-  @override
-  void dispose() {
-    super.dispose();
   }
 
   @override
@@ -156,10 +125,7 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  AppConstants.hintSourceSelect,
-                  style: AppConstants.textHint,
-                ),
+                const Text(AppConstants.hintSourceSelect, style: AppConstants.textHint),
                 const SizedBox(height: AppConstants.spacingL),
                 SizedBox(
                   height: AppConstants.chipHeight,
@@ -168,32 +134,22 @@ class _SettingsPageState extends State<SettingsPage> {
                     children: AppConstants.allSources.map((source) {
                       final isSelected = _selectedSources.contains(source);
                       return Padding(
-                        padding: const EdgeInsets.only(
-                          right: AppConstants.spacingM,
-                        ),
+                        padding: const EdgeInsets.only(right: AppConstants.spacingM),
                         child: ChoiceChip(
                           label: Text(source),
                           selected: isSelected,
                           onSelected: (selected) {
                             setState(() {
-                              if (selected) {
-                                _selectedSources.add(source);
-                              } else if (_selectedSources.length > 1) {
-                                _selectedSources.remove(source);
-                              }
+                              if (selected) { _selectedSources.add(source); }
+                              else if (_selectedSources.length > 1) { _selectedSources.remove(source); }
                             });
                             _saveSources();
                           },
                           selectedColor: AppConstants.colorBlue100,
                           backgroundColor: AppConstants.colorGrey200,
-                          labelStyle: TextStyle(
-                            color: isSelected
-                                ? AppConstants.colorBlue900
-                                : AppConstants.colorBlack87,
-                          ),
+                          labelStyle: TextStyle(color: isSelected ? AppConstants.colorBlue900 : AppConstants.colorBlack87),
                           visualDensity: VisualDensity.compact,
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
+                          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
                       );
                     }).toList(),
@@ -207,23 +163,13 @@ class _SettingsPageState extends State<SettingsPage> {
             title: AppConstants.sectionQuality,
             child: Row(
               children: [
-                const Text(
-                  AppConstants.labelDownloadQuality,
-                  style: AppConstants.textLabel,
-                ),
+                const Text(AppConstants.labelDownloadQuality, style: AppConstants.textLabel),
                 const Spacer(),
                 DropdownButtonHideUnderline(
                   child: DropdownButton<String>(
-                    value: _audioQuality,
-                    isDense: true,
-                    style: AppConstants.textDropdown,
+                    value: _audioQuality, isDense: true, style: AppConstants.textDropdown,
                     items: _qualityItems,
-                    onChanged: (v) {
-                      if (v != null) {
-                        setState(() => _audioQuality = v);
-                        _saveQuality(v);
-                      }
-                    },
+                    onChanged: (v) { if (v != null) { setState(() => _audioQuality = v); _saveQuality(v); } },
                   ),
                 ),
               ],
@@ -234,30 +180,13 @@ class _SettingsPageState extends State<SettingsPage> {
             title: AppConstants.sectionSearchSize,
             child: Row(
               children: [
-                const Text(
-                  AppConstants.labelPerSource,
-                  style: AppConstants.textLabel,
-                ),
+                const Text(AppConstants.labelPerSource, style: AppConstants.textLabel),
                 const Spacer(),
                 DropdownButtonHideUnderline(
                   child: DropdownButton<int>(
-                    value: _searchSize,
-                    isDense: true,
-                    style: AppConstants.textDropdown,
-                    items: AppConstants.searchSizeOptions
-                        .map(
-                          (n) => DropdownMenuItem(
-                            value: n,
-                            child: Text(AppConstants.sizeOption(n)),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) {
-                      if (v != null) {
-                        setState(() => _searchSize = v);
-                        _saveSize(v);
-                      }
-                    },
+                    value: _searchSize, isDense: true, style: AppConstants.textDropdown,
+                    items: AppConstants.searchSizeOptions.map((n) => DropdownMenuItem(value: n, child: Text(AppConstants.sizeOption(n)))).toList(),
+                    onChanged: (v) { if (v != null) { setState(() => _searchSize = v); _saveSize(v); } },
                   ),
                 ),
               ],
@@ -271,27 +200,16 @@ class _SettingsPageState extends State<SettingsPage> {
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        _downloadDir,
-                        style: AppConstants.textHint,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                      Text(_downloadDir, style: AppConstants.textHint, maxLines: 2, overflow: TextOverflow.ellipsis),
                       const SizedBox(height: AppConstants.spacingM),
                       ElevatedButton.icon(
                         onPressed: _browseDownloadDir,
-                        icon: const Icon(
-                          Icons.folder_open,
-                          size: AppConstants.iconSizeNormal,
-                        ),
+                        icon: const Icon(Icons.folder_open, size: AppConstants.iconSizeNormal),
                         label: const Text(AppConstants.labelBrowse),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppConstants.colorBlue,
                           foregroundColor: AppConstants.colorWhite,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppConstants.spacingXXL,
-                            vertical: AppConstants.spacingL,
-                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: AppConstants.spacingXXL, vertical: AppConstants.spacingL),
                         ),
                       ),
                     ],
@@ -299,10 +217,7 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           const SizedBox(height: AppConstants.spacingSection),
           Center(
-            child: Text(
-              'v$_appVersion  |  Supported by musicdl v$_dlVersion',
-              style: AppConstants.textHint,
-            ),
+            child: Text('v$_appVersion  |  Supported by musicdl v$_dlVersion', style: AppConstants.textHint),
           ),
         ],
       ),
