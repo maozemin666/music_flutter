@@ -545,38 +545,32 @@ class _MusicListPageState extends State<MusicListPage>
 
   Widget _buildSongTile(SongInfo song, int index) {
     final isSelected = _selectedIds.contains(index);
+
+    void toggleSelect() {
+      setState(() {
+        if (isSelected) { _selectedIds.remove(index); } else { _selectedIds.add(index); }
+      });
+    }
+
     if (_isMultiSelectMode) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Checkbox(
-            value: isSelected,
-            onChanged: (selected) {
-              setState(() {
-                if (selected == true) {
-                  _selectedIds.add(index);
-                } else {
-                  _selectedIds.remove(index);
-                }
-              });
-            },
-            side: BorderSide(
-              color: isSelected
-                  ? AppConstants.colorBlue
-                  : AppConstants.colorGrey300,
-              width: 1.5,
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: toggleSelect,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Checkbox(
+              value: isSelected,
+              onChanged: (_) => toggleSelect(),
+              side: BorderSide(color: isSelected ? AppConstants.colorBlue : AppConstants.colorGrey300, width: 1.5),
+              fillColor: WidgetStateProperty.resolveWith<Color>((s) => s.contains(WidgetState.selected) ? AppConstants.colorBlue : AppConstants.colorTransparent),
+              checkColor: AppConstants.colorWhite,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              visualDensity: VisualDensity.compact,
             ),
-            fillColor: WidgetStateProperty.resolveWith<Color>(
-              (states) => states.contains(WidgetState.selected)
-                  ? AppConstants.colorBlue
-                  : AppConstants.colorTransparent,
-            ),
-            checkColor: AppConstants.colorWhite,
-            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            visualDensity: VisualDensity.compact,
-          ),
-          Expanded(child: _buildSongContent(song)),
-        ],
+            Expanded(child: _buildSongContent(song)),
+          ],
+        ),
       );
     }
     return GestureDetector(
