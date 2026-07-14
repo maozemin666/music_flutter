@@ -2,6 +2,7 @@
 
 import 'dart:convert';
 import 'package:flutter/services.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 import 'constants.dart';
 import 'music_model.dart';
@@ -181,9 +182,9 @@ class PythonBridge {
 
   static Future<String> getAppVersion() async {
     try {
-      return await _channel.invokeMethod<String>('getAppVersion') ??
-          AppConstants.defaultAppVersion;
-    } catch (e) {
+      final info = await PackageInfo.fromPlatform();
+      return info.version;
+    } catch (_) {
       return AppConstants.defaultAppVersion;
     }
   }

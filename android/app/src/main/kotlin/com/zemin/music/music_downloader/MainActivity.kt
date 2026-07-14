@@ -25,7 +25,6 @@ class MainActivity : FlutterActivity() {
         private const val METHOD_SEARCH = "search"
         private const val METHOD_DOWNLOAD = "download"
         private const val METHOD_GET_VERSION = "getVersion"
-        private const val METHOD_GET_APP_VERSION = "getAppVersion"
         private const val METHOD_PARSE_PLAYLIST = "parsePlaylist"
         private const val METHOD_BATCH_DOWNLOAD = "batchDownload"
         private const val METHOD_SET_DOWNLOAD_DIR = "setDownloadDir"
@@ -38,7 +37,6 @@ class MainActivity : FlutterActivity() {
         private const val CACHE_DIR_NAME = "M-Music"
         private const val MEDIA_RELATIVE_PATH = "Download/M-Music"
 
-        private const val DEFAULT_APP_VERSION = "1.0.0"
         private const val DEFAULT_SEARCH_SIZE = 10
         private const val DEFAULT_QUALITY = "lowest"
     }
@@ -67,7 +65,6 @@ class MainActivity : FlutterActivity() {
                         downloadSong(songJson, call.argument<String>("quality") ?: DEFAULT_QUALITY, result)
                     }
                     METHOD_GET_VERSION -> getMusicDlVersion(result)
-                    METHOD_GET_APP_VERSION -> getAppVersion(result)
                     METHOD_PARSE_PLAYLIST -> {
                         val url = call.argument<String>("playlistUrl") ?: ""
                         if (url.isBlank()) { result.error(ERROR_INVALID_ARGS, "playlistUrl is required", null); return@setMethodCallHandler }
@@ -159,14 +156,6 @@ class MainActivity : FlutterActivity() {
 
     private fun getMusicDlVersion(result: MethodChannel.Result) {
         runOnBg({ getPyModule().callAttr("get_version").toString() }, result)
-    }
-
-    private fun getAppVersion(result: MethodChannel.Result) {
-        try {
-            result.success(packageManager.getPackageInfo(packageName, 0).versionName ?: DEFAULT_APP_VERSION)
-        } catch (e: Exception) {
-            result.success(DEFAULT_APP_VERSION)
-        }
     }
 
     private fun parsePlaylist(playlistUrl: String, result: MethodChannel.Result) {

@@ -1,23 +1,11 @@
 ﻿import 'package:flutter/material.dart';
-import 'package:music_downloader/logger.dart';
 
 import 'constants.dart';
 import 'music_list.dart';
-import 'python_bridge.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  _checkVersion();
   runApp(const MusicApp());
-}
-
-Future<void> _checkVersion() async {
-  try {
-    final version = await PythonBridge.getVersion();
-    AppLogger.info('musicdl version: $version');
-  } catch (e) {
-    AppLogger.error('musicdl check failed: $e');
-  }
 }
 
 class MusicApp extends StatelessWidget {
