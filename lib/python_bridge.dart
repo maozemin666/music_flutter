@@ -22,7 +22,6 @@ typedef SearchResponse = Map<String, List<SongInfo>>;
 
 // ---- IPC Constants ----
 const _kPollInterval = Duration(milliseconds: 50);
-const _kPollTimeout = Duration(seconds: 60);
 const _kRequestDir = 'requests';
 const _kResponseDir = 'responses';
 const _kReqPrefix = 'req_';
@@ -81,13 +80,16 @@ class PythonBridge {
   static String? _dataDir;
 
   /// Must be called once before any other methods.
-  static Future<void> initialize() async {
+  /// Returns the data directory path so it can be passed to Python.
+  static Future<String> initialize() async {
     final appDir = await getApplicationDocumentsDirectory();
     _dataDir = '${appDir.path}/data';
     final reqDir = Directory('$_dataDir/$_kRequestDir');
     final respDir = Directory('$_dataDir/$_kResponseDir');
     if (!await reqDir.exists()) await reqDir.create(recursive: true);
     if (!await respDir.exists()) await respDir.create(recursive: true);
+    AppLogger.info('Bridge IPC dir: $_dataDir');
+    return _dataDir!;
   }
 
   static String get _dataDirOrThrow {
@@ -110,24 +112,25 @@ class PythonBridge {
     final respPath = '$dataDir/$_kResponseDir/$_kRespPrefix$id$_kJsonExt';
 
     // Write request
-    await File(reqPath).writeAsString(json.encode({
+    final reqFile = File(reqPath);
+    await reqFile.writeAsString(json.encode({
       'method': method,
       'args': args,
     }));
+    AppLogger.info('IPC -> $method ($id)');
 
-    // Poll for response
+    // Poll for response (no timeout — search/download are slow)
     final sw = Stopwatch()..start();
-    while (sw.elapsed < _kPollTimeout) {
+    while (true) {
       final respFile = File(respPath);
       if (await respFile.exists()) {
         final raw = await respFile.readAsString();
         await respFile.delete();
+        AppLogger.info('IPC <- $method ($id) ${sw.elapsedMilliseconds}ms');
         return raw;
       }
       await Future.delayed(_kPollInterval);
     }
-
-    throw PythonBridgeException('Request timed out: $method');
   }
 
   static String _parseError(Map<String, dynamic> raw, String fallback) {

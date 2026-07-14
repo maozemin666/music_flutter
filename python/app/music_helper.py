@@ -395,6 +395,7 @@ def search(keyword, source_names=None, search_size=10, quality='lowest'):
     """
     source_names = _to_py_list(source_names)
     quality = str(quality) if quality else 'lowest'
+    print(f"[music_helper] search: keyword={keyword[:30]}..., sources={source_names}, size={search_size}, quality={quality}", flush=True)
 
     if _is_playlist_url(keyword):
         return _do_parse_playlist(keyword)
@@ -502,6 +503,7 @@ def download(song_json, quality='lowest'):
         source_key = data.get("sourceKey", "QQMusicClient")
         pre_url = data.get("downloadUrl", "")
         quality = str(quality) if quality else 'lowest'
+        print(f"[music_helper] download: id={song_id}, source={source_key}, quality={quality}", flush=True)
 
         if not song_id:
             return json.dumps(
@@ -844,6 +846,7 @@ def batch_download(songs_json, quality='lowest'):
         songs = json.loads(songs_json)
         if not isinstance(songs, list):
             songs = [songs]
+        print(f"[music_helper] batch_download: count={len(songs)}, quality={quality}", flush=True)
 
         results = []
         for song_data in songs:

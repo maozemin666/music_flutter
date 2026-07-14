@@ -15,15 +15,19 @@ void main() async {
 Future<void> _initPython() async {
   try {
     // Initialize the file-based IPC bridge first
-    await PythonBridge.initialize();
+    final dataDir = await PythonBridge.initialize();
 
-    // Start the Python runtime in background
+    // Start the Python runtime in background, passing the IPC data dir
     SeriousPython.run(
       appFileName: 'main.py',
-      environmentVariables: {'PYTHONUNBUFFERED': '1'},
+      environmentVariables: {
+        'PYTHONUNBUFFERED': '1',
+        'MUSIC_DL_DATA_DIR': dataDir,
+      },
     );
 
     // Give Python a moment to start
+    AppLogger.info('Waiting for Python startup...');
     await Future.delayed(const Duration(milliseconds: 500));
 
     // Verify connectivity
