@@ -261,4 +261,7 @@ class AppConstants {
   static const double lyricsActiveFontSize = 17;
   static const double lyricsLineHeight = 36;
   static const Color lyricsActiveColor = Color(0xFF1565C0);
+  static const labelSequential = '顺序播放';
+  static const labelRepeatOne = '单曲循环';
+  static const labelShuffle = '随机播放';
 }

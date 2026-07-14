@@ -35,6 +35,8 @@ List<_LrcLine> _parseLrc(String? raw) {
 
 // ---- PlayerPage ----
 
+enum _PlayMode { sequential, repeatOne, shuffle }
+
 class PlayerPage extends StatefulWidget {
   final SongInfo song;
   final List<SongInfo> playlist;
@@ -58,9 +60,12 @@ class _PlayerPageState extends State<PlayerPage> {
   late List<_LrcLine> _lyrics;
 
   bool _isReady = false;
+  bool _isTransitioning = false;
   bool _showLyrics = false;
   String _error = '';
   int _lastLyricIndex = -1;
+  _PlayMode _playMode = _PlayMode.sequential;
+  List<int> _shuffledIndices = [];
   final _lyricScroll = ScrollController();
 
   // ---- Lifecycle ----
@@ -87,9 +92,17 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   void _onStateChanged(PlayerState state) {
-    if (state.processingState == ProcessingState.completed) {
-      AppLogger.info('Player: completed, auto-next');
-      _playNext();
+    if (state.processingState == ProcessingState.completed && !_isTransitioning) {
+      _isTransitioning = true;
+      if (_playMode == _PlayMode.repeatOne) {
+        AppLogger.info('Player: repeat one');
+        _player.seek(Duration.zero);
+        _player.play();
+        _isTransitioning = false;
+      } else {
+        AppLogger.info('Player: completed, auto-next');
+        _playNext();
+      }
     }
   }
 
@@ -114,18 +127,21 @@ class _PlayerPageState extends State<PlayerPage> {
       });
       await _player.stop();
       await _player.setAudioSource(AudioSource.uri(Uri.parse(url)));
+      _isTransitioning = false;
       setState(() => _isReady = true);
       _player.play();
       AppLogger.info('Player: playing $title');
     } catch (e) {
       AppLogger.error('Player: load failed $title', e);
+      _isTransitioning = false;
       setState(() => _error = '播放失败: $e');
     }
   }
 
   void _playPrevious() {
-    if (_currentIndex > 0) {
-      _currentIndex--;
+    final prev = _prevIndex;
+    if (prev != null) {
+      _currentIndex = prev;
       _currentSong = widget.playlist[_currentIndex];
       AppLogger.info('Player: prev -> ${_currentSong.displayTitle}');
       _loadSong();
@@ -133,16 +149,67 @@ class _PlayerPageState extends State<PlayerPage> {
   }
 
   void _playNext() {
-    if (_currentIndex < widget.playlist.length - 1) {
-      _currentIndex++;
+    final next = _nextIndex;
+    if (next != null) {
+      _currentIndex = next;
       _currentSong = widget.playlist[_currentIndex];
       AppLogger.info('Player: next -> ${_currentSong.displayTitle}');
       _loadSong();
     }
   }
 
-  bool get _hasPrev => _currentIndex > 0;
-  bool get _hasNext => _currentIndex < widget.playlist.length - 1;
+  int? get _prevIndex {
+    final total = widget.playlist.length;
+    if (_playMode == _PlayMode.shuffle && _shuffledIndices.isNotEmpty) {
+      final pos = _shuffledIndices.indexOf(_currentIndex);
+      return pos > 0 ? _shuffledIndices[pos - 1] : null;
+    }
+    return _currentIndex > 0 ? _currentIndex - 1 : null;
+  }
+
+  int? get _nextIndex {
+    final total = widget.playlist.length;
+    if (_playMode == _PlayMode.shuffle && _shuffledIndices.isNotEmpty) {
+      final pos = _shuffledIndices.indexOf(_currentIndex);
+      return pos < _shuffledIndices.length - 1 ? _shuffledIndices[pos + 1] : null;
+    }
+    return _currentIndex < total - 1 ? _currentIndex + 1 : null;
+  }
+
+  void _togglePlayMode() {
+    setState(() {
+      switch (_playMode) {
+        case _PlayMode.sequential:
+          _playMode = _PlayMode.repeatOne;
+          break;
+        case _PlayMode.repeatOne:
+          _playMode = _PlayMode.shuffle;
+          _shuffledIndices = List.generate(
+            widget.playlist.length,
+            (i) => i,
+          )..shuffle();
+          break;
+        case _PlayMode.shuffle:
+          _playMode = _PlayMode.sequential;
+          _shuffledIndices = [];
+          break;
+      }
+    });
+  }
+
+  String get _playModeTooltip {
+    switch (_playMode) {
+      case _PlayMode.sequential:
+        return AppConstants.labelSequential;
+      case _PlayMode.repeatOne:
+        return AppConstants.labelRepeatOne;
+      case _PlayMode.shuffle:
+        return AppConstants.labelShuffle;
+    }
+  }
+
+  bool get _hasPrev => _prevIndex != null;
+  bool get _hasNext => _nextIndex != null;
 
   // ---- Helpers ----
 
@@ -184,9 +251,22 @@ class _PlayerPageState extends State<PlayerPage> {
         actions: [
           IconButton(
             icon: Icon(
+              switch (_playMode) {
+                _PlayMode.sequential => Icons.repeat,
+                _PlayMode.repeatOne => Icons.repeat_one,
+                _PlayMode.shuffle => Icons.shuffle,
+              },
+              size: 24,
+            ),
+            color: AppConstants.colorBlue,
+            tooltip: _playModeTooltip,
+            onPressed: _togglePlayMode,
+          ),
+          IconButton(
+            icon: Icon(
               _showLyrics ? Icons.lyrics : Icons.lyrics_outlined,
               color: _showLyrics
-                  ? AppConstants.lyricsActiveColor
+                  ? AppConstants.colorBlue
                   : AppConstants.colorGrey500,
             ),
             tooltip: AppConstants.labelLyrics,
@@ -254,41 +334,44 @@ class _PlayerPageState extends State<PlayerPage> {
       child: Column(
         children: [
           const SizedBox(height: 16),
-          // 封面
-          Container(
-            width: AppConstants.playerCoverSize,
-            height: AppConstants.playerCoverSize,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              color: AppConstants.colorGrey200,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.1),
-                  blurRadius: 16,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: coverUrl != null &&
-                    coverUrl.isNotEmpty &&
-                    coverUrl.startsWith('http')
-                ? ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: Image.network(
-                      coverUrl,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => Icon(
-                        Icons.music_note,
-                        size: 80,
-                        color: AppConstants.colorBlue400,
-                      ),
-                    ),
-                  )
-                : Icon(
-                    Icons.music_note,
-                    size: 80,
-                    color: AppConstants.colorBlue400,
+          // 封面（点击切换歌词）
+          GestureDetector(
+            onTap: () => setState(() => _showLyrics = !_showLyrics),
+            child: Container(
+              width: AppConstants.playerCoverSize,
+              height: AppConstants.playerCoverSize,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                color: AppConstants.colorGrey200,
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.1),
+                    blurRadius: 16,
+                    offset: const Offset(0, 4),
                   ),
+                ],
+              ),
+              child: coverUrl != null &&
+                      coverUrl.isNotEmpty &&
+                      coverUrl.startsWith('http')
+                  ? ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Image.network(
+                        coverUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Icon(
+                          Icons.music_note,
+                          size: 80,
+                          color: AppConstants.colorBlue400,
+                        ),
+                      ),
+                    )
+                  : Icon(
+                      Icons.music_note,
+                      size: 80,
+                      color: AppConstants.colorBlue400,
+                    ),
+            ),
           ),
           const SizedBox(height: 24),
           // 歌名 / 歌手
@@ -346,6 +429,7 @@ class _PlayerPageState extends State<PlayerPage> {
                         _player.seek(Duration(milliseconds: v.toInt()));
                       },
                       onChangeEnd: (v) {
+                        if (!_isReady) return;
                         _player.seek(Duration(milliseconds: v.toInt()));
                         _player.play();
                       },
@@ -487,7 +571,7 @@ class _PlayerPageState extends State<PlayerPage> {
                       fontWeight:
                           isActive ? FontWeight.w600 : FontWeight.normal,
                       color: isActive
-                          ? AppConstants.lyricsActiveColor
+                          ? AppConstants.colorBlue
                           : AppConstants.colorGrey500,
                     ),
                   ),
