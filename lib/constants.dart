@@ -246,4 +246,11 @@ class AppConstants {
   static const durationDelay = Duration(milliseconds: 50);
   static const durationSnackBar = Duration(seconds: 2);
   static const durationSnackBarLong = Duration(seconds: 3);
+
+  // ---- 播放器 ----
+  static const labelPlay = '播放';
+  static const playerTitle = '音乐播放器';
+  static const double playerCoverSize = 200;
+  static const double playerControlSize = 48;
+  static const double playerPadding = 24;
 }

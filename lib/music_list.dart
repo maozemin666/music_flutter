@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'constants.dart';
 import 'logger.dart';
 import 'music_model.dart';
+import 'player_page.dart';
 import 'python_bridge.dart';
 import 'settings_page.dart';
 
@@ -623,6 +624,17 @@ class _MusicListPageState extends State<MusicListPage>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            ListTile(
+              leading: const Icon(Icons.play_circle),
+              title: const Text(AppConstants.labelPlay),
+              subtitle: Text(song.displayTitle),
+              onTap: () {
+                Navigator.pop(ctx);
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => PlayerPage(song: song)),
+                );
+              },
+            ),
             ListTile(
               leading: const Icon(Icons.download),
               title: const Text(AppConstants.labelDownload),
