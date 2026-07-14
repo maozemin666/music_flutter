@@ -1,13 +1,35 @@
-﻿/// 封装 Flutter MethodChannel，提供与 Android Python (Chaquopy + musicdl) 通信的接口.
+﻿/// Python Bridge — communicates with the embedded Python runtime
+/// via file-based JSON IPC (Serious Python).
+///
+/// Protocol:
+///   Flutter writes:  {dataDir}/requests/req_{id}.json
+///   Python responds: {dataDir}/responses/resp_{id}.json
+///
+/// The Python entry point is `main.py` in the app bundle, which runs
+/// a polling loop watching for request files.
 
+import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/services.dart';
+import 'dart:io';
+
+import 'package:path_provider/path_provider.dart';
 
 import 'constants.dart';
-import 'music_model.dart';
 import 'logger.dart';
+import 'music_model.dart';
 
 typedef SearchResponse = Map<String, List<SongInfo>>;
+
+// ---- IPC Constants ----
+const _kPollInterval = Duration(milliseconds: 50);
+const _kPollTimeout = Duration(seconds: 60);
+const _kRequestDir = 'requests';
+const _kResponseDir = 'responses';
+const _kReqPrefix = 'req_';
+const _kRespPrefix = 'resp_';
+const _kJsonExt = '.json';
+
+// ---- Data Models ----
 
 class DownloadResult {
   final String status;
@@ -18,8 +40,7 @@ class DownloadResult {
 
   factory DownloadResult.fromJson(Map<String, dynamic> json) {
     return DownloadResult(
-      status:
-          json[AppConstants.jsonStatus] as String? ?? AppConstants.jsonError,
+      status: json[AppConstants.jsonStatus] as String? ?? AppConstants.jsonError,
       savePath: json[AppConstants.jsonSavePath] as String?,
       error: json[AppConstants.jsonError] as String?,
     );
@@ -40,8 +61,7 @@ class BatchDownloadResult {
   });
 
   factory BatchDownloadResult.fromJson(Map<String, dynamic> json) {
-    final resultsList =
-        (json[AppConstants.jsonResults] as List<dynamic>?)
+    final resultsList = (json[AppConstants.jsonResults] as List<dynamic>?)
             ?.map((e) => DownloadResult.fromJson(e as Map<String, dynamic>))
             .toList() ??
         [];
@@ -53,16 +73,70 @@ class BatchDownloadResult {
   }
 }
 
-class PythonBridge {
-  static const _channel = MethodChannel(AppConstants.channelName);
+// ---- PythonBridge ----
 
+class PythonBridge {
   PythonBridge._();
+
+  static String? _dataDir;
+
+  /// Must be called once before any other methods.
+  static Future<void> initialize() async {
+    final appDir = await getApplicationDocumentsDirectory();
+    _dataDir = '${appDir.path}/data';
+    final reqDir = Directory('$_dataDir/$_kRequestDir');
+    final respDir = Directory('$_dataDir/$_kResponseDir');
+    if (!await reqDir.exists()) await reqDir.create(recursive: true);
+    if (!await respDir.exists()) await respDir.create(recursive: true);
+  }
+
+  static String get _dataDirOrThrow {
+    if (_dataDir == null) {
+      throw StateError('PythonBridge not initialized. Call initialize() first.');
+    }
+    return _dataDir!;
+  }
+
+  // ---- IPC core ----
+
+  /// Send a request to the Python runtime and wait for the response.
+  static Future<String> _sendRequest(
+    String method,
+    Map<String, dynamic> args,
+  ) async {
+    final dataDir = _dataDirOrThrow;
+    final id = DateTime.now().microsecondsSinceEpoch.toString();
+    final reqPath = '$dataDir/$_kRequestDir/$_kReqPrefix$id$_kJsonExt';
+    final respPath = '$dataDir/$_kResponseDir/$_kRespPrefix$id$_kJsonExt';
+
+    // Write request
+    await File(reqPath).writeAsString(json.encode({
+      'method': method,
+      'args': args,
+    }));
+
+    // Poll for response
+    final sw = Stopwatch()..start();
+    while (sw.elapsed < _kPollTimeout) {
+      final respFile = File(respPath);
+      if (await respFile.exists()) {
+        final raw = await respFile.readAsString();
+        await respFile.delete();
+        return raw;
+      }
+      await Future.delayed(_kPollInterval);
+    }
+
+    throw PythonBridgeException('Request timed out: $method');
+  }
 
   static String _parseError(Map<String, dynamic> raw, String fallback) {
     final msg = raw[AppConstants.jsonError] as String? ?? fallback;
     final tb = raw[AppConstants.jsonTraceback] as String?;
     return tb != null ? '$msg\n$tb' : msg;
   }
+
+  // ---- Public API ----
 
   static Future<SearchResponse> search(
     String keyword, {
@@ -73,16 +147,19 @@ class PythonBridge {
     try {
       final args = <String, dynamic>{
         'keyword': keyword,
-        'searchSize': searchSize,
+        'search_size': searchSize,
         'quality': quality,
       };
-      if (sources != null && sources.isNotEmpty) args['sources'] = sources;
-      final jsonStr = await _channel.invokeMethod<String>('search', args);
-      if (jsonStr == null || jsonStr.isEmpty)
-        throw PythonBridgeException('Python returned empty response');
+      if (sources != null && sources.isNotEmpty) {
+        args['source_names'] = sources;
+      }
+      final jsonStr = await _sendRequest('search', args);
       final raw = json.decode(jsonStr) as Map<String, dynamic>;
-      if (raw.containsKey(AppConstants.jsonError))
-        throw PythonBridgeException(_parseError(raw, 'Unknown error'));
+      if (raw.containsKey(AppConstants.jsonError)) {
+        throw PythonBridgeException(
+          _parseError(raw, AppConstants.bridgeErrUnknown),
+        );
+      }
       final result = <String, List<SongInfo>>{};
       for (final entry in raw.entries) {
         result[entry.key] = (entry.value as List)
@@ -104,15 +181,16 @@ class PythonBridge {
   }) async {
     try {
       final songJson = json.encode(song.toJson());
-      final jsonStr = await _channel.invokeMethod<String>('download', {
-        'songJson': songJson,
+      final jsonStr = await _sendRequest('download', {
+        'song_json': songJson,
         'quality': quality,
       });
-      if (jsonStr == null || jsonStr.isEmpty)
-        throw PythonBridgeException('Empty response from download');
       final raw = json.decode(jsonStr) as Map<String, dynamic>;
-      if (raw.containsKey(AppConstants.jsonError))
-        throw PythonBridgeException(_parseError(raw, 'Download failed'));
+      if (raw.containsKey(AppConstants.jsonError)) {
+        throw PythonBridgeException(
+          _parseError(raw, AppConstants.bridgeErrDownloadFailed),
+        );
+      }
       return DownloadResult.fromJson(raw);
     } on PythonBridgeException {
       rethrow;
@@ -124,14 +202,15 @@ class PythonBridge {
 
   static Future<SearchResponse> parsePlaylist(String playlistUrl) async {
     try {
-      final jsonStr = await _channel.invokeMethod<String>('parsePlaylist', {
-        'playlistUrl': playlistUrl,
+      final jsonStr = await _sendRequest('parse_playlist', {
+        'playlist_url': playlistUrl,
       });
-      if (jsonStr == null || jsonStr.isEmpty)
-        throw PythonBridgeException('Python returned empty response');
       final raw = json.decode(jsonStr) as Map<String, dynamic>;
-      if (raw.containsKey(AppConstants.jsonError))
-        throw PythonBridgeException(_parseError(raw, 'Unknown error'));
+      if (raw.containsKey(AppConstants.jsonError)) {
+        throw PythonBridgeException(
+          _parseError(raw, AppConstants.bridgeErrUnknown),
+        );
+      }
       final result = <String, List<SongInfo>>{};
       for (final entry in raw.entries) {
         result[entry.key] = (entry.value as List)
@@ -152,15 +231,16 @@ class PythonBridge {
   }) async {
     try {
       final songsJson = json.encode(songs.map((s) => s.toJson()).toList());
-      final jsonStr = await _channel.invokeMethod<String>('batchDownload', {
-        'songsJson': songsJson,
+      final jsonStr = await _sendRequest('batch_download', {
+        'songs_json': songsJson,
         'quality': quality,
       });
-      if (jsonStr == null || jsonStr.isEmpty)
-        throw PythonBridgeException('Empty response from batch download');
       final raw = json.decode(jsonStr) as Map<String, dynamic>;
-      if (raw.containsKey(AppConstants.jsonError))
-        throw PythonBridgeException(_parseError(raw, 'Download failed'));
+      if (raw.containsKey(AppConstants.jsonError)) {
+        throw PythonBridgeException(
+          _parseError(raw, AppConstants.bridgeErrDownloadFailed),
+        );
+      }
       return BatchDownloadResult.fromJson(raw);
     } on PythonBridgeException {
       rethrow;
@@ -172,17 +252,22 @@ class PythonBridge {
 
   static Future<String> getVersion() async {
     try {
-      return await _channel.invokeMethod<String>('getVersion') ??
-          AppConstants.fallbackVersion;
+      final jsonStr = await _sendRequest('get_version', {});
+      // get_version returns a plain string, not JSON object
+      final decoded = json.decode(jsonStr);
+      if (decoded is Map && decoded.containsKey(AppConstants.jsonError)) {
+        return AppConstants.fallbackVersion;
+      }
+      return decoded.toString();
     } catch (e) {
       throw PythonBridgeException('Failed to get version: $e');
     }
   }
 
   static Future<String> getAppVersion() async {
+    // App version comes from package info, not Python
     try {
-      return await _channel.invokeMethod<String>('getAppVersion') ??
-          AppConstants.defaultAppVersion;
+      return AppConstants.defaultAppVersion;
     } catch (e) {
       return AppConstants.defaultAppVersion;
     }
@@ -190,7 +275,7 @@ class PythonBridge {
 
   static Future<void> setDownloadDir(String dir) async {
     try {
-      await _channel.invokeMethod('setDownloadDir', {'dir': dir});
+      await _sendRequest('set_download_dir', {'path': dir});
     } catch (e) {
       throw PythonBridgeException('Failed to set download dir: $e');
     }
@@ -198,7 +283,12 @@ class PythonBridge {
 
   static Future<String> getDownloadDir() async {
     try {
-      return await _channel.invokeMethod<String>('getDownloadDir') ?? '';
+      final jsonStr = await _sendRequest('get_download_dir', {});
+      final decoded = json.decode(jsonStr);
+      if (decoded is Map && decoded.containsKey(AppConstants.jsonError)) {
+        return '';
+      }
+      return decoded.toString();
     } catch (e) {
       throw PythonBridgeException('Failed to get download dir: $e');
     }

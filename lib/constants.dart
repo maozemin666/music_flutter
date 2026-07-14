@@ -6,6 +6,8 @@ class AppConstants {
 
   // ---- 通道 ----
   static const channelName = 'com.zemin.music.music_downloader/python';
+  // Deprecated: channelName is kept for reference but no longer used
+  // with Serious Python (file-based IPC replaces MethodChannel).
 
   // ---- 音乐源 ----
   static const sourceQQ = 'QQ音乐';
@@ -75,6 +77,10 @@ class AppConstants {
     'none',
     '',
   };
+
+  // ---- Bridge 错误（IPC） ----
+  static const bridgeErrUnknown = 'Unknown error';
+  static const bridgeErrDownloadFailed = 'Download failed';
 
   // ---- JSON 字段 ----
   static const jsonStatus = 'status';

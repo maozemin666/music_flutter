@@ -1,22 +1,37 @@
 ﻿import 'package:flutter/material.dart';
-import 'package:music_downloader/logger.dart';
+import 'package:serious_python/serious_python.dart';
 
 import 'constants.dart';
+import 'logger.dart';
 import 'music_list.dart';
 import 'python_bridge.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  _checkVersion();
+  await _initPython();
   runApp(const MusicApp());
 }
 
-Future<void> _checkVersion() async {
+Future<void> _initPython() async {
   try {
+    // Initialize the file-based IPC bridge first
+    await PythonBridge.initialize();
+
+    // Start the Python runtime in background
+    SeriousPython.run(
+      appFileName: 'main.py',
+      environmentVariables: {'PYTHONUNBUFFERED': '1'},
+    );
+
+    // Give Python a moment to start
+    await Future.delayed(const Duration(milliseconds: 500));
+
+    // Verify connectivity
     final version = await PythonBridge.getVersion();
     AppLogger.info('musicdl version: $version');
   } catch (e) {
-    AppLogger.error('musicdl check failed: $e');
+    AppLogger.error('Python init failed: $e');
+    // App can still run — search/download will show errors
   }
 }
 
