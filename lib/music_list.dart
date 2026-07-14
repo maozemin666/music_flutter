@@ -576,7 +576,7 @@ class _MusicListPageState extends State<MusicListPage>
     }
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTap: () => _showSongMenu(song),
+      onTap: () => _showSongMenu(song, index),
       onLongPress: () {
         setState(() {
           _isMultiSelectMode = true;
@@ -617,7 +617,7 @@ class _MusicListPageState extends State<MusicListPage>
     );
   }
 
-  void _showSongMenu(SongInfo song) {
+  void _showSongMenu(SongInfo song, int index) {
     showModalBottomSheet(
       context: context,
       builder: (ctx) => SafeArea(
@@ -631,7 +631,13 @@ class _MusicListPageState extends State<MusicListPage>
               onTap: () {
                 Navigator.pop(ctx);
                 Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => PlayerPage(song: song)),
+                  MaterialPageRoute(
+                    builder: (_) => PlayerPage(
+                      song: song,
+                      playlist: _songs,
+                      initialIndex: index,
+                    ),
+                  ),
                 );
               },
             ),

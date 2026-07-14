@@ -250,7 +250,15 @@ class AppConstants {
   // ---- 播放器 ----
   static const labelPlay = '播放';
   static const playerTitle = '音乐播放器';
+  static const labelLyrics = '歌词';
+  static const labelNoLyrics = '暂无歌词';
   static const double playerCoverSize = 200;
   static const double playerControlSize = 48;
+  static const double playerControlSizeSmall = 36;
+  static const double playerBtnRadius = 28;
   static const double playerPadding = 24;
+  static const double lyricsFontSize = 15;
+  static const double lyricsActiveFontSize = 17;
+  static const double lyricsLineHeight = 36;
+  static const Color lyricsActiveColor = Color(0xFF1565C0);
 }
